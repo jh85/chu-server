@@ -12,8 +12,8 @@
   --board: #ecd8ab;
   --board-line: #a68b5b;
   --promoted: #c62828;
-  --sel: #a9c8f2;
-  --hint-wash: #bcd4f3;
+  --sel: #bcd2f4;
+  --hint-wash: #d2dff4;
   --hint-dot: #2f6fdb;
   --cur: #d9e7fc;
   --clock-run: #4f8f3a;
@@ -24,7 +24,7 @@
   color-scheme: dark;
   --page: #21201d; --surface: #2c2a26; --ink: #ede9e0; --ink2: #b9b3a6; --muted: #8d8880;
   --line: #3c3833; --accent: #6ea3f5; --hot: #6b5a1e; --board: #4a3c22; --board-line: #8f7852; --promoted: #ff7a70;
-  --sel: #2e4f83; --hint-wash: #33507e; --hint-dot: #6ea3f5; --cur: #2c4470; --clock-run: #4f8f3a;
+  --sel: #2c4a72; --hint-wash: #2e3d56; --hint-dot: #6ea3f5; --cur: #2c4470; --clock-run: #4f8f3a;
   --card-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
 }
 
@@ -126,11 +126,11 @@ details.table-view summary { cursor: pointer; color: var(--accent); }
 .board .sq.sel { background: var(--sel); box-shadow: inset 0 0 0 2px var(--accent); }
 .board .sq.hint::after {
   content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: 28%; height: 28%; border-radius: 50%; background: var(--hint-dot); opacity: .85; pointer-events: none;
+  width: 26%; height: 26%; border-radius: 50%; background: var(--hint-dot); opacity: .55; pointer-events: none;
 }
 .board .sq.hint.capture::after {
-  width: 86%; height: 86%; background: transparent; opacity: 1;
-  border: 3px solid var(--hint-dot); box-sizing: border-box;
+  width: 86%; height: 86%; background: transparent; opacity: .8;
+  border: 2px solid var(--hint-dot); box-sizing: border-box;
 }
 .pc { display: inline-block; font-size: clamp(9px, 2.9vw, 16px); line-height: 1; color: #1a1408; position: relative; z-index: 1; }
 :root[data-theme="dark"] .pc { color: #f4ecd8; }
