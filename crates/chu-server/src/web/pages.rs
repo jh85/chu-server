@@ -364,23 +364,39 @@ pub fn league(
 /// The board, clocks, controls and move list; filled in by board.js.
 fn board_block(sente: &str, gote: &str, moves: &[(String, String)]) -> Markup {
     html! {
-        div.game {
-            div.side.gote { span.mark { "☖" } " " (player_link(gote)) span.clock #clock-w {} }
-            div #board.board aria-label="board" {}
-            div.side.sente { span.mark { "☗" } " " (player_link(sente)) span.clock #clock-b {} }
-            div.controls {
-                button type="button" data-step="first" title="first position" { "⏮" }
-                button type="button" data-step="back" title="back" { "◀" }
-                span #ply.muted {}
-                button type="button" data-step="fwd" title="forward" { "▶" }
-                button type="button" data-step="last" title="latest position" { "⏭" }
-                button type="button" #pieces title="letters or kanji" { "漢/A" }
+        div.game-layout {
+            div.board-col {
+                div.player-card.gote {
+                    span.avatar { "☖" }
+                    span.player-name { (player_link(gote)) }
+                    span.clock #clock-w {}
+                }
+                div #board.board aria-label="board" {}
+                div.player-card.sente {
+                    span.avatar { "☗" }
+                    span.player-name { (player_link(sente)) }
+                    span.clock #clock-b {}
+                }
+                div.controls {
+                    button type="button" data-step="first" title="first position" { "⏮" }
+                    button type="button" data-step="back" title="back" { "◀" }
+                    span #ply.muted {}
+                    button type="button" data-step="fwd" title="forward" { "▶" }
+                    button type="button" data-step="last" title="latest position" { "⏭" }
+                    button type="button" #pieces title="letters or kanji" { "漢/A" }
+                    span #sel-info.muted {}
+                }
+                p.hint-legend.muted.small { "Click a piece to see where it can move." }
             }
-        }
-        h2 { "Moves" }
-        ol #moves.moves {
-            @for (side, usi) in moves {
-                li { span.mark { (if side == "b" { "☗" } else { "☖" }) } (usi) }
+            aside.panel-col {
+                section.moves-panel {
+                    h2 { "Moves" }
+                    ol #moves.moves {
+                        @for (side, usi) in moves {
+                            li { span.mark { (if side == "b" { "☗" } else { "☖" }) } (usi) }
+                        }
+                    }
+                }
             }
         }
     }
