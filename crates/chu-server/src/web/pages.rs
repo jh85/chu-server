@@ -119,7 +119,7 @@ fn pairing_text(cfg: Option<&LeagueConfig>, lang: Lang) -> String {
     s
 }
 
-/// `#ROYALS_LOST` → `royals lost` (or `玉取られ`).
+/// `#ROYALS_LOST` → `royals lost` (or `突き落とし`).
 fn reason_text(r: &str, lang: Lang) -> String {
     if lang == Lang::En {
         return r.trim_start_matches('#').to_lowercase().replace('_', " ");
@@ -129,7 +129,7 @@ fn reason_text(r: &str, lang: Lang) -> String {
         "TIME_UP" => "時間切れ",
         "ILLEGAL_MOVE" => "反則",
         "ILLEGAL_ACTION" => "規定違反",
-        "ROYALS_LOST" => "玉取られ",
+        "ROYALS_LOST" => "突き落とし",
         "BARE_KING" => "裸玉",
         "STALEMATE" => "ステイルメイト",
         "CHECKMATE" => "詰み",
