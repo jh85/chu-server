@@ -516,22 +516,222 @@ pub fn league(
     })
 }
 
+const RANKS_JA: [&str; 12] = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
+
+fn ja_piece_name(code: char, promoted: bool) -> Option<&'static str> {
+    if promoted {
+        match code {
+            'p' => Some("と金"),
+            'l' => Some("白駒"),
+            'i' => Some("酔象"),
+            'a' => Some("鯨鯢"),
+            'm' => Some("奔猪"),
+            'v' => Some("飛牛"),
+            'c' => Some("横行"),
+            's' => Some("竪行"),
+            'f' => Some("角行"),
+            't' => Some("飛鹿"),
+            'g' => Some("飛車"),
+            'b' => Some("龍馬"),
+            'r' => Some("龍王"),
+            'h' => Some("角鷹"),
+            'd' => Some("飛鷲"),
+            'o' => Some("獅子"),
+            'x' => Some("奔王"),
+            'e' => Some("太子"),
+            _ => None,
+        }
+    } else {
+        match code {
+            'p' => Some("歩兵"),
+            'l' => Some("香車"),
+            'i' => Some("仲人"),
+            'a' => Some("反車"),
+            'm' => Some("横行"),
+            'v' => Some("竪行"),
+            'c' => Some("銅将"),
+            's' => Some("銀将"),
+            'f' => Some("猛豹"),
+            't' => Some("盲虎"),
+            'g' => Some("金将"),
+            'e' => Some("酔象"),
+            'b' => Some("角行"),
+            'r' => Some("飛車"),
+            'h' => Some("龍馬"),
+            'd' => Some("龍王"),
+            'o' => Some("麒麟"),
+            'x' => Some("鳳凰"),
+            'k' => Some("玉将"),
+            'n' => Some("獅子"),
+            'q' => Some("奔王"),
+            _ => None,
+        }
+    }
+}
+
+/// Parses the SFEN board field into 12 ranks of 12 cells: `Some((lowercase_code, promoted))`.
+fn parse_sfen_board(sfen: &str) -> Vec<Vec<Option<(char, bool)>>> {
+    let board = sfen.split(' ').next().unwrap_or("");
+    board
+        .split('/')
+        .map(|row| {
+            let mut cells = Vec::with_capacity(12);
+            let bytes = row.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i].is_ascii_digit() {
+                    let start = i;
+                    while i < bytes.len() && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    let n: usize = row[start..i].parse().unwrap_or(0);
+                    cells.extend(std::iter::repeat_n(None, n));
+                    continue;
+                }
+                let mut promoted = false;
+                if bytes[i] == b'+' {
+                    promoted = true;
+                    i += 1;
+                    if i >= bytes.len() {
+                        break;
+                    }
+                }
+                let ch = (bytes[i] as char).to_ascii_lowercase();
+                i += 1;
+                cells.push(Some((ch, promoted)));
+            }
+            cells
+        })
+        .collect()
+}
+
+/// Squares named in a USI move, e.g. `"7e7f7g"` -> `[(4, 5), (5, 5), (6, 5)]`.
+fn parse_usi_squares(usi: &str) -> Vec<(usize, usize)> {
+    let bytes = usi.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !bytes[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() && i - start < 2 {
+            i += 1;
+        }
+        if i < bytes.len() && (b'a'..=b'l').contains(&bytes[i]) {
+            if let Ok(file) = usi[start..i].parse::<usize>() {
+                if (1..=12).contains(&file) {
+                    let row = (bytes[i] - b'a') as usize;
+                    let col = 12 - file;
+                    out.push((row, col));
+                }
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
+fn ja_sq_label(row: usize, col: usize) -> String {
+    format!("{}{}", 12 - col, RANKS_JA[row])
+}
+
+/// Formats one move in traditional Japanese chu-shogi notation.
+/// Returns `(notation, dest_square)` where `dest_square` feeds into the next move's `同` check.
+fn format_ja_move(
+    side: &str,
+    usi: &str,
+    sfen_before: &str,
+    prev_dest: Option<(usize, usize)>,
+) -> (String, Option<(usize, usize)>) {
+    let sym = if side == "b" { "▲" } else { "△" };
+    let sq = parse_usi_squares(usi);
+    if sq.len() < 2 {
+        return (format!("{sym}{usi}"), None);
+    }
+    let rows = parse_sfen_board(sfen_before);
+    let from = sq[0];
+    let Some(Some((code, promoted))) = rows.get(from.0).and_then(|r| r.get(from.1)).copied() else {
+        return (format!("{sym}{usi}"), Some(*sq.last().unwrap()));
+    };
+    let piece = ja_piece_name(code, promoted).unwrap_or("？");
+    let prom = if usi.ends_with('+') { "成" } else { "" };
+    if sq.len() == 3 {
+        let mid = sq[1];
+        let to = sq[2];
+        if to == from {
+            let mid_piece = rows.get(mid.0).and_then(|r| r.get(mid.1)).copied().flatten();
+            let note = if mid_piece.is_some() {
+                format!("({}居食い)", ja_sq_label(mid.0, mid.1))
+            } else {
+                "(じっと)".to_owned()
+            };
+            return (format!("{sym}{}{piece}{note}", ja_sq_label(to.0, to.1)), Some(to));
+        }
+        return (
+            format!("{sym}{}・{}{piece}{prom}", ja_sq_label(mid.0, mid.1), ja_sq_label(to.0, to.1)),
+            Some(to),
+        );
+    }
+    let to = sq[1];
+    let dest = if prev_dest == Some(to) { "同".to_owned() } else { ja_sq_label(to.0, to.1) };
+    (format!("{sym}{dest}{piece}{prom}"), Some(to))
+}
+
+/// Formats milliseconds with the countdown-clock method (`ceil` to whole seconds).
+fn fmt_clock_ms(ms: i64) -> String {
+    let s = if ms <= 0 { 0u64 } else { (ms as u64).div_ceil(1000) };
+    let h = s / 3600;
+    let m = (s % 3600) / 60;
+    let ss = s % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{ss:02}")
+    } else {
+        format!("{m}:{ss:02}")
+    }
+}
+
+struct RenderedMove {
+    side: String,
+    usi: String,
+    elapsed_ms: u64,
+    ja_text: String,
+}
+
+fn render_moves<'a>(
+    initial_sfen: &'a str,
+    iter: impl IntoIterator<Item = (&'a str, &'a str, u64, &'a str)>,
+) -> Vec<RenderedMove> {
+    let mut sfen_before = initial_sfen;
+    let mut prev_dest = None;
+    let mut out = Vec::new();
+    for (side, usi, elapsed_ms, sfen_after) in iter {
+        let (ja_text, dest) = format_ja_move(side, usi, sfen_before, prev_dest);
+        prev_dest = dest;
+        sfen_before = sfen_after;
+        out.push(RenderedMove { side: side.to_owned(), usi: usi.to_owned(), elapsed_ms, ja_text });
+    }
+    out
+}
+
 /// The board, clocks, controls and move list; filled in by board.js.
-fn board_block(sente: &str, gote: &str, moves: &[(String, String)], lang: Lang) -> Markup {
+fn board_block(sente: &str, gote: &str, clocks: [&str; 2], moves: &[RenderedMove], lang: Lang) -> Markup {
     let t = lang.strings();
+    let is_ja = lang == Lang::Ja;
     html! {
         div.game-layout {
             div.board-col {
                 div.player-card.gote {
                     span.avatar { "☖" }
                     span.player-name { (player_link(gote)) }
-                    span.clock #clock-w {}
+                    span.clock #clock-w { (clocks[1]) }
                 }
                 div #board.board aria-label="board" {}
                 div.player-card.sente {
                     span.avatar { "☗" }
                     span.player-name { (player_link(sente)) }
-                    span.clock #clock-b {}
+                    span.clock #clock-b { (clocks[0]) }
                 }
                 div.controls {
                     button type="button" data-step="first" title=(t.t_first) { "⏮" }
@@ -548,8 +748,17 @@ fn board_block(sente: &str, gote: &str, moves: &[(String, String)], lang: Lang) 
                 section.moves-panel {
                     h2 { (t.moves_h) }
                     ol #moves.moves {
-                        @for (side, usi) in moves {
-                            li { span.mark { (if side == "b" { "☗" } else { "☖" }) } (usi) }
+                        @for m in moves {
+                            li class=(if m.side == "b" { "sente" } else { "gote" }) data-usi=(m.usi) {
+                                span.mv-text {
+                                    @if is_ja {
+                                        (m.ja_text)
+                                    } @else {
+                                        span.mark { (if m.side == "b" { "☗" } else { "☖" }) } (m.usi)
+                                    }
+                                }
+                                span.mv-time { (i18n::format_elapsed(lang, m.elapsed_ms)) }
+                            }
                         }
                     }
                 }
@@ -560,15 +769,36 @@ fn board_block(sente: &str, gote: &str, moves: &[(String, String)], lang: Lang) 
 
 pub fn live_game(lang: Lang, st: &LiveState, cfg: Option<&LeagueConfig>) -> Markup {
     let t = lang.strings();
-    let data = serde_json::json!({ "live": true, "events": format!("/game/{}/events", st.id), "state": st });
-    let moves: Vec<(String, String)> = st.moves.iter().map(|m| (m.side.to_owned(), m.usi.clone())).collect();
+    let data = serde_json::json!({
+        "live": true,
+        "lang": lang.code(),
+        "events": format!("/game/{}/events", st.id),
+        "state": st,
+    });
+    let moves = render_moves(
+        &st.initial_sfen,
+        st.moves.iter().map(|m| (m.side, m.usi.as_str(), m.elapsed_ms, m.sfen.as_str())),
+    );
+    let live_clock = |side_idx: usize, side_code: &str| {
+        let mut main = st.remaining_ms[side_idx] as i64;
+        if st.started && st.to_move == side_code {
+            main -= st.turn_used_ms as i64;
+        }
+        if main >= 0 || st.byoyomi_ms == 0 {
+            format!("{} {}", t.clock_remaining, fmt_clock_ms(main))
+        } else {
+            format!("{} {}", t.clock_byoyomi, fmt_clock_ms(st.byoyomi_ms as i64 + main))
+        }
+    };
+    let clock_b = live_clock(0, "b");
+    let clock_w = live_clock(1, "w");
     layout(&format!("{} {} {}", st.sente, t.vs, st.gote), lang, &format!("/game/{}", st.id), html! {
         h1 { (st.sente) " " (t.vs) " " (st.gote) }
         p.meta {
             a href=(format!("/league/{}", st.league)) { (st.league) } " · " (time_control(cfg, lang)) " · "
             span #status.live { @if st.started { "live" } @else { "starting" } }
         }
-        (board_block(&st.sente, &st.gote, &moves, lang))
+        (board_block(&st.sente, &st.gote, [&clock_b, &clock_w], &moves, lang))
         (json_script("game-data", &data))
         script src="/static/board.js" defer {}
     })
@@ -577,13 +807,21 @@ pub fn live_game(lang: Lang, st: &LiveState, cfg: Option<&LeagueConfig>) -> Mark
 pub fn finished_game(lang: Lang, g: &GameRow, cfg: Option<&LeagueConfig>, initial_sfen: &str, moves: &[MoveRow]) -> Markup {
     let t = lang.strings();
     let used = |side: &str| moves.iter().filter(|m| m.side == side).map(|m| m.elapsed_ms).sum::<i64>();
+    let used_b = used("b");
+    let used_w = used("w");
     let data = serde_json::json!({
         "live": false,
+        "lang": lang.code(),
         "initial_sfen": initial_sfen,
         "moves": moves,
-        "used_ms": [used("b"), used("w")],
+        "used_ms": [used_b, used_w],
     });
-    let list: Vec<(String, String)> = moves.iter().map(|m| (m.side.to_owned(), m.usi.clone())).collect();
+    let list = render_moves(
+        initial_sfen,
+        moves.iter().map(|m| (m.side, m.usi.as_str(), m.elapsed_ms.max(0) as u64, m.sfen.as_str())),
+    );
+    let clock_b = format!("{} {}", t.clock_used, fmt_clock_ms(used_b));
+    let clock_w = format!("{} {}", t.clock_used, fmt_clock_ms(used_w));
     let dir = g.record_dir();
     layout(&format!("{} {} {}", g.sente, t.vs, g.gote), lang, &format!("/game/{}", g.id), html! {
         h1 { (g.sente) " " (t.vs) " " (g.gote) }
@@ -606,7 +844,7 @@ pub fn finished_game(lang: Lang, g: &GameRow, cfg: Option<&LeagueConfig>, initia
                 }
             }
         }
-        (board_block(&g.sente, &g.gote, &list, lang))
+        (board_block(&g.sente, &g.gote, [&clock_b, &clock_w], &list, lang))
         @if g.ended_at.is_some() {
             h2 { (t.record_h) }
             p.downloads {
@@ -790,12 +1028,93 @@ pub fn standings_page(lang: Lang, tables: &[(String, Vec<Standing>)]) -> Markup 
 
 #[cfg(test)]
 mod tests {
-    use super::when;
+    use super::{fmt_clock_ms, format_ja_move, ja_piece_name, when};
+    use crate::web::i18n::{self, Lang};
+
+    const STARTPOS: &str =
+        "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b - 1";
 
     #[test]
     fn when_shows_jst() {
         assert_eq!(when("2026-11-07T18:00:00.002Z"), "2026-11-08 03:00");
         assert_eq!(when("2026-11-07T14:59:59.000Z"), "2026-11-07 23:59");
         assert_eq!(when("not-a-time"), "not-a-time");
+    }
+
+    #[test]
+    fn elapsed_formatting_omits_trailing_zeros() {
+        let cases = [
+            (12345, "12.345秒", "12.345 sec"),
+            (12100, "12.1秒", "12.1 sec"),
+            (12000, "12秒", "12 sec"),
+            (50, "0.05秒", "0.05 sec"),
+            (5, "0.005秒", "0.005 sec"),
+            (0, "0秒", "0 sec"),
+        ];
+        for (ms, ja, en) in cases {
+            assert_eq!(i18n::format_elapsed(Lang::Ja, ms), ja);
+            assert_eq!(i18n::format_elapsed(Lang::En, ms), en);
+        }
+    }
+
+    #[test]
+    fn clock_formatting_matches_countdown_ceil() {
+        assert_eq!(fmt_clock_ms(-500), "0:00");
+        assert_eq!(fmt_clock_ms(0), "0:00");
+        assert_eq!(fmt_clock_ms(1), "0:01");
+        assert_eq!(fmt_clock_ms(1000), "0:01");
+        assert_eq!(fmt_clock_ms(1001), "0:02");
+        assert_eq!(fmt_clock_ms(754_000), "12:34");
+        assert_eq!(fmt_clock_ms(3_661_000), "1:01:01");
+    }
+
+    #[test]
+    fn japanese_move_notation_covers_special_cases() {
+        // Opening pawn move from startpos.
+        let (m1, d1) = format_ja_move("b", "8i8h", STARTPOS, None);
+        assert_eq!(m1, "▲8八歩兵");
+        assert_eq!(d1, Some((7, 4)));
+
+        // Recapture on the same square uses 同.
+        let recapture_sfen = "12/12/12/12/12/12/12/4N3h3/12/12/12/12 w - 1";
+        let (m2, d2) = format_ja_move("w", "4h8h", recapture_sfen, d1);
+        assert_eq!(m2, "△同龍馬");
+        assert_eq!(d2, Some((7, 4)));
+
+        // Promotion appends 成 using the pre-promotion piece name.
+        let promo_sfen = "12/12/12/12/3h8/12/12/12/12/12/12/12 w - 1";
+        let (m3, _) = format_ja_move("w", "9e9j+", promo_sfen, None);
+        assert_eq!(m3, "△9十龍馬成");
+
+        // Already-promoted piece moving later uses its promoted 2-kanji name.
+        let promoted_sfen = "12/12/12/12/12/12/12/12/12/3+h8/12/12 w - 1";
+        let (m4, _) = format_ja_move("w", "9j9h", promoted_sfen, None);
+        assert_eq!(m4, "△9八角鷹");
+
+        // Two-step lion move shows intermediate and final squares.
+        let lion_sfen = "12/12/12/12/5N6/5p6/12/12/12/12/12/12 b - 1";
+        let (m5, d5) = format_ja_move("b", "7e7f7g", lion_sfen, None);
+        assert_eq!(m5, "▲7六・7七獅子");
+        assert_eq!(d5, Some((6, 5)));
+
+        // Igui (capture on mid and return to origin).
+        let (m6, d6) = format_ja_move("b", "7e7f7e", lion_sfen, None);
+        assert_eq!(m6, "▲7五獅子(7六居食い)");
+        assert_eq!(d6, Some((4, 5)));
+
+        // Jitto (step to empty mid and return to origin).
+        let jitto_sfen = "12/12/12/12/5N6/12/12/12/12/12/12/12 b - 1";
+        let (m7, _) = format_ja_move("b", "7e7f7e", jitto_sfen, None);
+        assert_eq!(m7, "▲7五獅子(じっと)");
+
+        // All 21 unpromoted and 18 promoted piece names have 2 characters.
+        for c in "pliamvcsftgebrhdoxknq".chars() {
+            let name = ja_piece_name(c, false).unwrap();
+            assert_eq!(name.chars().count(), 2, "unpromoted {c}: {name}");
+        }
+        for c in "pliamvcsftgebrhdox".chars() {
+            let name = ja_piece_name(c, true).unwrap();
+            assert_eq!(name.chars().count(), 2, "promoted {c}: {name}");
+        }
     }
 }

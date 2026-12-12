@@ -1,7 +1,7 @@
 //! Japanese/English UI strings. Japanese is the default; the `lang` cookie
 //! (`ja` or `en`, set by `/lang/{ja,en}`) remembers the visitor's choice.
-//! Strings rendered by `board.js` (clocks, move counter, live status) stay in
-//! English: the live badge doubles as machine state for the gate scripts.
+//! The `#status` live badge stays in English because it doubles as machine
+//! state for the gate scripts.
 
 use axum::http::{header, HeaderMap};
 
@@ -119,6 +119,10 @@ pub struct Strings {
     pub colour_gote: &'static str,
     pub online_prefix: &'static str,
     pub offline: &'static str,
+    pub clock_used: &'static str,
+    pub clock_remaining: &'static str,
+    pub clock_byoyomi: &'static str,
+    pub elapsed_unit: &'static str,
 }
 
 impl Strings {
@@ -194,6 +198,10 @@ impl Strings {
         colour_gote: " gote",
         online_prefix: "online, ",
         offline: "offline",
+        clock_used: "Used",
+        clock_remaining: "Remaining",
+        clock_byoyomi: "Byoyomi",
+        elapsed_unit: " sec",
     };
 
     const JA: Strings = Strings {
@@ -268,6 +276,10 @@ impl Strings {
         colour_gote: " 後手",
         online_prefix: "オンライン、",
         offline: "オフライン",
+        clock_used: "消費時間",
+        clock_remaining: "残り時間",
+        clock_byoyomi: "秒読み",
+        elapsed_unit: "秒",
     };
 }
 
@@ -379,6 +391,23 @@ pub fn result_word<'a>(lang: Lang, word: &'a str) -> &'a str {
             "playing" => "対局中",
             _ => "–",
         },
+    }
+}
+
+/// Formats a move's elapsed time in seconds with up to three decimal places,
+/// omitting trailing fractional zeros and the decimal point for whole seconds.
+pub fn format_elapsed(lang: Lang, ms: u64) -> String {
+    let whole = ms / 1000;
+    let frac = ms % 1000;
+    let unit = lang.strings().elapsed_unit;
+    if frac == 0 {
+        format!("{whole}{unit}")
+    } else if frac.is_multiple_of(100) {
+        format!("{whole}.{}{unit}", frac / 100)
+    } else if frac.is_multiple_of(10) {
+        format!("{whole}.{:02}{unit}", frac / 10)
+    } else {
+        format!("{whole}.{frac:03}{unit}")
     }
 }
 

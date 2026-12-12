@@ -7,6 +7,12 @@
   "use strict";
   const el = (id) => document.getElementById(id);
   const data = JSON.parse(el("game-data").textContent);
+  const isJa = (data.lang || document.documentElement.lang || "en") === "ja";
+
+  const RANKS_JA = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
+  const CLOCK_USED = isJa ? "消費時間" : "Used";
+  const CLOCK_REMAINING = isJa ? "残り時間" : "Remaining";
+  const CLOCK_BYOYOMI = isJa ? "秒読み" : "Byoyomi";
 
   // Lishogi letters (lowercase = gote); "+" marks a promoted piece.
   const NAME = {
@@ -27,6 +33,14 @@
   const PKANJI = {
     p: "と", l: "駒", i: "象", a: "鯨", m: "猪", v: "牛", c: "横", s: "竪", f: "角", t: "鹿", g: "飛",
     b: "馬", r: "龍", h: "鷹", d: "鷲", o: "獅", x: "奔", e: "太",
+  };
+  const NAME_JA = {
+    p: "歩兵", l: "香車", i: "仲人", a: "反車", m: "横行", v: "竪行", c: "銅将", s: "銀将", f: "猛豹", t: "盲虎", g: "金将",
+    e: "酔象", b: "角行", r: "飛車", h: "龍馬", d: "龍王", o: "麒麟", x: "鳳凰", k: "玉将", n: "獅子", q: "奔王",
+  };
+  const PNAME_JA = {
+    p: "と金", l: "白駒", i: "酔象", a: "鯨鯢", m: "奔猪", v: "飛牛", c: "横行", s: "竪行", f: "角行", t: "飛鹿", g: "飛車",
+    b: "龍馬", r: "龍王", h: "角鷹", d: "飛鷲", o: "獅子", x: "奔王", e: "太子",
   };
 
   /** SFEN board field -> 12 ranks (a..l) of 12 cells (file 12 first); null = empty. */
@@ -53,6 +67,46 @@
   /** Squares named in a USI move, e.g. "7e7f7g" -> [[row, col], ...]. */
   function squares(usi) {
     return [...(usi || "").matchAll(/(\d{1,2})([a-l])/g)].map((m) => [m[2].charCodeAt(0) - 97, 12 - Number(m[1])]);
+  }
+
+  function jaSqLabel(r, c) {
+    return `${12 - c}${RANKS_JA[r]}`;
+  }
+
+  function formatJaMove(side, usi, sfenBefore, prevDest) {
+    const sym = side === "b" ? "▲" : "△";
+    const sq = squares(usi);
+    if (sq.length < 2) return { text: sym + usi, dest: null };
+    const rows = parseBoard(sfenBefore);
+    const from = sq[0];
+    const p = (rows[from[0]] || [])[from[1]];
+    if (!p) return { text: sym + usi, dest: sq[sq.length - 1] };
+    const piece = (p.promoted ? PNAME_JA : NAME_JA)[p.code] || p.code;
+    const prom = (usi || "").endsWith("+") ? "成" : "";
+    if (sq.length === 3) {
+      const mid = sq[1], to = sq[2];
+      if (to[0] === from[0] && to[1] === from[1]) {
+        const midPiece = (rows[mid[0]] || [])[mid[1]];
+        const note = midPiece ? `(${jaSqLabel(mid[0], mid[1])}居食い)` : "(じっと)";
+        return { text: `${sym}${jaSqLabel(to[0], to[1])}${piece}${note}`, dest: to };
+      }
+      return { text: `${sym}${jaSqLabel(mid[0], mid[1])}・${jaSqLabel(to[0], to[1])}${piece}${prom}`, dest: to };
+    }
+    const to = sq[1];
+    const same = prevDest && prevDest[0] === to[0] && prevDest[1] === to[1];
+    const destStr = same ? "同" : jaSqLabel(to[0], to[1]);
+    return { text: `${sym}${destStr}${piece}${prom}`, dest: to };
+  }
+
+  function fmtElapsed(ms) {
+    const v = Math.max(0, Math.round(Number(ms) || 0));
+    const whole = Math.floor(v / 1000);
+    const frac = v % 1000;
+    const unit = isJa ? "秒" : " sec";
+    if (frac === 0) return `${whole}${unit}`;
+    if (frac % 100 === 0) return `${whole}.${frac / 100}${unit}`;
+    if (frac % 10 === 0) return `${whole}.${String(frac / 10).padStart(2, "0")}${unit}`;
+    return `${whole}.${String(frac).padStart(3, "0")}${unit}`;
   }
 
   // ---- move hints -------------------------------------------------------
@@ -211,7 +265,7 @@
         span.textContent = kanji ? (p.promoted ? PKANJI : KANJI)[p.code] || letter : letter;
         span.title = pieceName(p);
       });
-      label(String.fromCharCode(97 + r), "coord rank");
+      label(isJa ? RANKS_JA[r] : String.fromCharCode(97 + r), "coord rank");
     });
     board.replaceChildren(grid);
     el("ply").textContent = cur === 0 ? "start" : `${cur} / ${moves.length}`;
@@ -232,11 +286,26 @@
 
   const list = el("moves");
   function drawMoves() {
+    let prevDest = null;
     list.replaceChildren(...moves.map((m, k) => {
       const li = document.createElement("li");
-      li.appendChild(document.createElement("span")).className = "mark";
-      li.firstChild.textContent = m.side === "b" ? "☗" : "☖";
-      li.appendChild(document.createTextNode(m.usi));
+      li.className = m.side === "b" ? "sente" : "gote";
+      li.dataset.usi = m.usi;
+      const textSpan = li.appendChild(document.createElement("span"));
+      textSpan.className = "mv-text";
+      if (isJa) {
+        const ja = formatJaMove(m.side, m.usi, positions[k], prevDest);
+        prevDest = ja.dest;
+        textSpan.textContent = ja.text;
+      } else {
+        const mark = textSpan.appendChild(document.createElement("span"));
+        mark.className = "mark";
+        mark.textContent = m.side === "b" ? "☗" : "☖";
+        textSpan.appendChild(document.createTextNode(m.usi));
+      }
+      const timeSpan = li.appendChild(document.createElement("span"));
+      timeSpan.className = "mv-time";
+      timeSpan.textContent = fmtElapsed(m.elapsed_ms);
       li.addEventListener("click", () => go(k + 1));
       return li;
     }));
@@ -290,8 +359,8 @@
       let text;
       const running = clock.running && side === clock.toMove;
       if (running) main -= clock.used + (performance.now() - clock.t0);
-      if (main >= 0 || clock.byoyomi === 0) text = fmt(main);
-      else text = "byoyomi " + fmt(clock.byoyomi + main);
+      if (main >= 0 || clock.byoyomi === 0) text = `${CLOCK_REMAINING} ${fmt(main)}`;
+      else text = `${CLOCK_BYOYOMI} ${fmt(clock.byoyomi + main)}`;
       clockEl[side].textContent = text;
       clockEl[side].classList.toggle("running", running);
     }
@@ -301,7 +370,7 @@
   // ---- data
   function load(initial, ms) {
     positions = [initial, ...ms.map((m) => m.sfen)];
-    moves = ms.map((m) => ({ side: m.side, usi: m.usi }));
+    moves = ms.map((m) => ({ side: m.side, usi: m.usi, elapsed_ms: m.elapsed_ms }));
     drawMoves();
     go(follow ? moves.length : cur);
   }
@@ -309,8 +378,8 @@
   const status = el("status");
   if (!data.live) {
     load(data.initial_sfen, data.moves);
-    clockEl.b.textContent = "used " + fmt(data.used_ms[0]);
-    clockEl.w.textContent = "used " + fmt(data.used_ms[1]);
+    clockEl.b.textContent = `${CLOCK_USED} ${fmt(data.used_ms[0])}`;
+    clockEl.w.textContent = `${CLOCK_USED} ${fmt(data.used_ms[1])}`;
     return;
   }
 
@@ -337,7 +406,7 @@
       const ev = JSON.parse(e.data);
       if (ev.ply !== moves.length + 1) { es.close(); connect(); return; } // missed one: start over
       positions.push(ev.sfen);
-      moves.push({ side: ev.side, usi: ev.usi });
+      moves.push({ side: ev.side, usi: ev.usi, elapsed_ms: ev.elapsed_ms });
       const atEnd = follow;
       drawMoves();
       go(atEnd ? moves.length : cur);

@@ -40,7 +40,7 @@ const running = document.querySelector('.clock.running');
 return {
   marker: window.__gate4 === 1,
   moves: document.querySelectorAll('#moves li').length,
-  last: [...document.querySelectorAll('#moves li')].slice(-1).map(li => li.lastChild.textContent)[0] || null,
+  last: [...document.querySelectorAll('#moves li')].slice(-1).map(li => li.dataset.usi)[0] || null,
   ply: t('ply'), b: t('clock-b'), w: t('clock-w'),
   running: running ? running.id : null,
   status: t('status'),
@@ -127,7 +127,7 @@ def main():
             s = w.js(SAMPLE_JS)
         check(s["status"] != "live", f"the game ends on the page: {s['status']!r}")
         check(s["marker"], "still no reload at the end")
-        page_moves = w.js("return [...document.querySelectorAll('#moves li')].map(li => li.lastChild.textContent)")
+        page_moves = w.js("return [...document.querySelectorAll('#moves li')].map(li => li.dataset.usi)")
 
         # 4. The finished page and its record links.
         w.open_phone(f"{a.http}/game/{gid}")

@@ -548,7 +548,10 @@ async fn web_pages_records_api_and_live_stream() {
     assert_eq!(state["sente"], "alice");
     let (status, _, page) = http_get(&ts, &format!("/game/{id}")).await;
     assert_eq!(status, 200);
-    assert!(page.contains("\"live\":true") && page.contains("/static/board.js"), "{page}");
+    assert!(page.contains("\"live\":true") && page.contains("/static/board.js") && page.contains("Remaining "), "{page}");
+    let (status_ja, _, live_ja) = http_raw(&ts, &format!("/game/{id}"), "").await;
+    assert_eq!(status_ja, 200);
+    assert!(live_ja.contains("残り時間 "), "{live_ja}");
 
     a.send("+8i8h").await;
     a.recv().await;
@@ -580,10 +583,14 @@ async fn web_pages_records_api_and_live_stream() {
     b.until("#LOSE").await;
     store::sync(&ts.server.store).await;
 
-    // The same game from the database.
+    // The same game from the database (English cookie and Japanese default).
     let (status, _, page) = http_get(&ts, &format!("/game/{id}")).await;
     assert_eq!(status, 200);
     assert!(page.contains("1–0 resign after 1 plies"), "{page}");
+    assert!(page.contains("Used ") && page.contains("data-usi=\"8i8h\"") && page.contains(" sec"), "{page}");
+    let (status, _, page_ja) = http_raw(&ts, &format!("/game/{id}"), "").await;
+    assert_eq!(status, 200);
+    assert!(page_ja.contains("消費時間 ") && page_ja.contains("▲8八歩兵") && page_ja.contains("秒"), "{page_ja}");
     let (status, kind, json) = http_get(&ts, "/api/games?league=rapid").await;
     assert_eq!((status, kind.as_str()), (200, "application/json"));
     let games: serde_json::Value = serde_json::from_str(&json).unwrap();
