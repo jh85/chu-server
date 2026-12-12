@@ -76,3 +76,36 @@ fn status_end_positions() {
         }
     }
 }
+
+#[test]
+fn jcsa_checkmate_both_backends() {
+    // 1. Queen moves 2c->2b protected by gold 3c: checkmate under JCSA, playing under lishogi.
+    // 2. Phoenix moves 3i->3j checking boxed-in gote king (0 legal moves):
+    //    checkmate under JCSA, stalemate under lishogi.
+    let cases = [
+        (
+            "11k/12/9GQ1/12/12/12/12/12/12/12/12/g10K b - 1",
+            "2c2b",
+            (GameEnd::Playing, None),
+            (GameEnd::Checkmate, Some(Color::Sente)),
+        ),
+        (
+            "K11/12/12/12/12/12/12/12/9X2/12/10pp/10pk b - 1",
+            "3i3j",
+            (GameEnd::Stalemate, Some(Color::Sente)),
+            (GameEnd::Checkmate, Some(Color::Sente)),
+        ),
+    ];
+    for (name, mut r) in common::backends() {
+        for (sfen, mv, want_lishogi, want_jcsa) in cases {
+            for (rules, want) in [(Rules::Lishogi, want_lishogi), (Rules::Jcsa, want_jcsa)] {
+                r.set_rules(rules).unwrap();
+                r.set_sfen(sfen).unwrap();
+                assert_eq!(r.status().unwrap().end, GameEnd::Playing, "{name} {rules:?}: {sfen}");
+                r.apply(mv).unwrap();
+                let st = r.status().unwrap();
+                assert_eq!((st.end, st.winner), want, "{name} {rules:?}: {sfen} {mv}");
+            }
+        }
+    }
+}

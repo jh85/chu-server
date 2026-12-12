@@ -40,7 +40,7 @@ int      chu_set_sfen(chu_pos*, const char* sfen);        /* 0 ok, <0 parse erro
 int      chu_set_rules(chu_pos*, int rules);              /* 0 lishogi, 1 jcsa */
 int      chu_move(chu_pos*, const char* usi);             /* 0 ok, -1 illegal, -2 bad syntax */
 int      chu_legal(const chu_pos*, char* buf, int cap);   /* space-separated USI moves, returns count */
-int      chu_status(const chu_pos*, int* winner);         /* playing/royalslost/bareking/stalemate/draw; winner out-param */
+int      chu_status(const chu_pos*, int* winner);         /* playing/royalslost/bareking/stalemate/draw/checkmate; winner out-param */
 int      chu_in_check(const chu_pos*, int side);          /* for perpetual-check detection */
 int      chu_sfen(const chu_pos*, char* buf, int cap);
 int      chu_ply(const chu_pos*);
@@ -161,6 +161,7 @@ Result reason lines (`#` messages) follow CSA where the meaning matches and add 
 | `#ROYALS_LOST` | mover | Last enemy royal captured (`status royalslost`) |
 | `#BARE_KING` | mover | Referee reports `bareking` under the game's rule set and names the winner, since either side can be the bared one |
 | `#STALEMATE` | mover | Side to move has no legal move (a loss in chu shogi) |
+| `#CHECKMATE` | mover | Referee reports `checkmate` under JCSA rules (all remaining enemy royals threatened with no escape) |
 | `#INSUFFICIENT` | draw | Referee reports `draw` (two royals only) |
 | `#SENNICHITE` | draw | Same SFEN (board, side, lion-capture field) for the 4th time |
 | `#OUTE_SENNICHITE` | opponent | Fourfold repetition where every move of one side in the cycle gave check (perpetual check loses, as on lishogi); needs `chu_in_check` |
@@ -179,7 +180,7 @@ Move handling in the game actor, per received line:
 2. Stop the mover's clock at receive time; if elapsed exceeds remaining + byoyomi, end with `#TIME_UP` and do not apply the move.
 3. Ask `chu-rules` to apply the move; an illegal move ends the game with `#ILLEGAL_MOVE`.
 4. Push the new SFEN (without the move number) onto the repetition map; on the 4th occurrence end with `#SENNICHITE`, or `#OUTE_SENNICHITE` against the side that gave check on every one of its moves since the first occurrence.
-5. Ask `chu-rules` for status; `royalslost`, `bareking`, `stalemate`, `draw` end the game with the matching reason line.
+5. Ask `chu-rules` for status; `royalslost`, `bareking`, `stalemate`, `checkmate`, `draw` end the game with the matching reason line.
 6. If the ply count has reached 1000, end with `#MAX_MOVES`.
 7. Echo `+move,T<ms>` to both players and all monitors (every accepted move is echoed, a game-ending one before its result lines), start the opponent's clock from the moment the echo is queued, and append to the record.
 

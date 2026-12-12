@@ -31,8 +31,18 @@ fn idx(s: Side) -> usize {
 }
 
 /// A game at `total_s` + `byoyomi_s` byoyomi / `increment_s` Fischer.
-fn setup((total_s, byoyomi_s, increment_s): (u64, u64, u64), sfen: &str) -> Harness {
+fn setup(tc: (u64, u64, u64), sfen: &str) -> Harness {
+    setup_with_rules(tc, sfen, RuleSet::Lishogi)
+}
+
+fn setup_with_rules((total_s, byoyomi_s, increment_s): (u64, u64, u64), sfen: &str, rules: RuleSet) -> Harness {
     let mut referee = Backend::Ffi.create().unwrap();
+    referee
+        .set_rules(match rules {
+            RuleSet::Lishogi => chu_rules::Rules::Lishogi,
+            RuleSet::Jcsa => chu_rules::Rules::Jcsa,
+        })
+        .unwrap();
     referee.set_sfen(sfen).unwrap();
     let (c0, o0) = Conn::new(1);
     let (c1, o1) = Conn::new(2);
@@ -44,7 +54,7 @@ fn setup((total_s, byoyomi_s, increment_s): (u64, u64, u64), sfen: &str) -> Harn
         id: ID.into(),
         tc: TimeControl::from_secs(total_s, byoyomi_s, increment_s, TimeUnit::Msec),
         league: "test".into(),
-        rules: RuleSet::Lishogi,
+        rules,
         initial_sfen: referee.sfen().unwrap(),
         rated: false,
         players: [
@@ -147,6 +157,27 @@ async fn referee_endings() {
         assert_eq!(h.result().await, want, "{sfen}");
         let f = h.finished().await;
         assert_eq!(f.moves.len(), 1);
+        assert!(matches!(h.lobby.recv().await, Some(LobbyMsg::GameEnded { .. })));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn jcsa_checkmate_endings() {
+    let cases = [
+        // Queen delivers checkmate on 2b (gote gold 12l still has legal moves).
+        ("11k/12/9GQ1/12/12/12/12/12/12/12/12/g10K b - 1", "2c2b", r("#CHECKMATE", "#WIN", "#LOSE")),
+        // Boxed-in king (0 legal moves) checked by phoenix -> checkmate, not stalemate.
+        ("K11/12/12/12/12/12/12/12/9X2/12/10pp/10pk b - 1", "3i3j", r("#CHECKMATE", "#WIN", "#LOSE")),
+    ];
+    for (sfen, mv, want) in cases {
+        let mut h = setup_with_rules((60, 0, 1), sfen, RuleSet::Jcsa);
+        h.start().await;
+        h.play(S, mv).await;
+        assert_eq!(h.result().await, want, "{sfen}");
+        let f = h.finished().await;
+        assert_eq!(f.moves.len(), 1);
+        assert_eq!(f.reason, chu_proto::Reason::Checkmate);
+        assert_eq!(f.winner, Some(S));
         assert!(matches!(h.lobby.recv().await, Some(LobbyMsg::GameEnded { .. })));
     }
 }

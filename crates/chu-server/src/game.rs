@@ -484,6 +484,7 @@ impl Game {
             GameEnd::RoyalsLost => return Some(Outcome(Reason::RoyalsLost, winner)),
             GameEnd::BareKing => return Some(Outcome(Reason::BareKing, winner)),
             GameEnd::Stalemate => return Some(Outcome(Reason::Stalemate, winner)),
+            GameEnd::Checkmate => return Some(Outcome(Reason::Checkmate, winner)),
             GameEnd::Draw => return Some(Outcome(Reason::Insufficient, None)),
         }
         // 6. Ply cap.

@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vendor/chushogi/to
 from random_match import PLY_CAP, Engine  # noqa: E402
 
 STATUS_NAMES = {"bareking": "bareKing", "royalslost": "royalsLost",
-                "stalemate": "stalemate", "draw": "draw"}
+                "stalemate": "stalemate", "checkmate": "checkmate",
+                "draw": "draw"}
 
 
 def referee_result(binary, initial, moves):

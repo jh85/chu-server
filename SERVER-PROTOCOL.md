@@ -115,6 +115,7 @@ Every game ends with one reason line, then one verdict line (`#WIN`, `#LOSE`, `#
 | `#ROYALS_LOST` | mover wins | last enemy royal captured |
 | `#BARE_KING` | winner per `Rules:` | bare-king rule; either side can be the winner |
 | `#STALEMATE` | mover wins | side to move has no legal move |
+| `#CHECKMATE` | mover wins | JCSA rules only: opponent's remaining royal(s) threatened with no escape |
 | `#INSUFFICIENT` | draw | only two royals remain |
 | `#SENNICHITE` | draw | same position (board, side, lion-capture field) for the 4th time |
 | `#OUTE_SENNICHITE` | checking side loses | fourfold repetition with perpetual check (both rule sets) |

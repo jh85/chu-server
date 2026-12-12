@@ -69,6 +69,8 @@ pub enum GameEnd {
     Stalemate,
     /// Insufficient material: only two royals remain.
     Draw,
+    /// JCSA checkmate (R-E1): all remaining royals threatened with no escape.
+    Checkmate,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

@@ -162,6 +162,7 @@ impl Referee for SubprocessReferee {
             Some("bareking") => GameEnd::BareKing,
             Some("stalemate") => GameEnd::Stalemate,
             Some("draw") => GameEnd::Draw,
+            Some("checkmate") => GameEnd::Checkmate,
             other => return Err(Error::Engine(format!("status reply {other:?}"))),
         };
         let winner = match it.next() {

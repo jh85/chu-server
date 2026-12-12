@@ -127,6 +127,7 @@ impl Referee for FfiReferee {
             2 => GameEnd::BareKing,
             3 => GameEnd::Stalemate,
             4 => GameEnd::Draw,
+            5 => GameEnd::Checkmate,
             n => return Err(Error::Engine(format!("chu_status returned {n}"))),
         };
         let winner = match winner {

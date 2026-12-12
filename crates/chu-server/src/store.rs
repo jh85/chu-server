@@ -399,6 +399,7 @@ fn status_names(reason: Reason) -> (&'static str, &'static str) {
         Reason::RoyalsLost => ("royalsLost", "royalslost"),
         Reason::BareKing => ("bareKing", "bareking"),
         Reason::Stalemate => ("stalemate", "stalemate"),
+        Reason::Checkmate => ("checkmate", "checkmate"),
         Reason::Insufficient => ("draw", "draw"),
         Reason::Sennichite => ("draw", "repetition"),
         Reason::MaxMoves => ("draw", "moveLimit"),

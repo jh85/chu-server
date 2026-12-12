@@ -125,6 +125,7 @@ fn reason_text(r: &str, lang: Lang) -> String {
         "ROYALS_LOST" => "玉取られ",
         "BARE_KING" => "裸玉",
         "STALEMATE" => "ステイルメイト",
+        "CHECKMATE" => "詰み",
         "INSUFFICIENT" => "駒不足",
         "SENNICHITE" => "千日手",
         "OUTE_SENNICHITE" => "連続王手の千日手",

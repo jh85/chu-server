@@ -201,6 +201,7 @@ pub enum Reason {
     RoyalsLost,
     BareKing,
     Stalemate,
+    Checkmate,
     Insufficient,
     Sennichite,
     OuteSennichite,
@@ -209,7 +210,7 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 12] = [
+    pub const ALL: [Reason; 13] = [
         Reason::Resign,
         Reason::TimeUp,
         Reason::IllegalMove,
@@ -217,6 +218,7 @@ impl Reason {
         Reason::RoyalsLost,
         Reason::BareKing,
         Reason::Stalemate,
+        Reason::Checkmate,
         Reason::Insufficient,
         Reason::Sennichite,
         Reason::OuteSennichite,
@@ -233,6 +235,7 @@ impl Reason {
             Reason::RoyalsLost => "#ROYALS_LOST",
             Reason::BareKing => "#BARE_KING",
             Reason::Stalemate => "#STALEMATE",
+            Reason::Checkmate => "#CHECKMATE",
             Reason::Insufficient => "#INSUFFICIENT",
             Reason::Sennichite => "#SENNICHITE",
             Reason::OuteSennichite => "#OUTE_SENNICHITE",
