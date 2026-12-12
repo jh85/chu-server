@@ -1,13 +1,16 @@
 //! Page markup (maud). Every page is usable without JavaScript; the board,
-//! the live updates, the chart's hover layer and the HTMX refreshes are
-//! additions on top.
+//! the live updates and the HTMX refreshes are additions on top.
+//!
+//! Public page functions take the UI language first; private helpers take it
+//! last.
 
 use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use maud::{html, Markup, PreEscaped, DOCTYPE};
 
-use super::chart::{self, Chart};
+use super::i18n::{self, Lang};
+use super::news;
 use super::{GameRow, HeadToHead, LeagueInfo, LiveRow, MoveRow, Standing};
 use crate::game::LiveState;
 use crate::lobby::LobbySnapshot;
@@ -22,34 +25,49 @@ pub struct RoundLine {
     pub sat_out: Option<String>,
 }
 
-fn layout(title: &str, body: Markup) -> Markup {
+fn layout(title: &str, lang: Lang, path: &str, body: Markup) -> Markup {
+    let t = lang.strings();
+    let next = i18n::encode_next(path);
+    let ja = lang == Lang::Ja;
     html! {
         (DOCTYPE)
-        html lang="en" {
+        html lang=(lang.code()) {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
-                title { (title) " · chu shogi" }
+                title { (title) " · " (t.site_tag) }
                 link rel="stylesheet" href="/static/style.css";
                 script src="/static/htmx.min.js" defer {}
             }
             body {
                 header.top {
                     a.brand href="/" { "中将棋 chu shogi" }
-                    nav { a href="/" { "Leagues" } a href="/records/" { "Records" } a href="/api/games?limit=50" { "API" } }
+                    nav {
+                        a href="/" { (t.nav_leagues) }
+                        a href="/news" { (t.nav_news) }
+                        a href="/records/" { (t.nav_records) }
+                        a href="/api/games?limit=50" { "API" }
+                    }
+                    nav.lang {
+                        a.on[ja] href=(format!("/lang/ja?next={next}")) { "日本語" }
+                        a.on[!ja] href=(format!("/lang/en?next={next}")) { "English" }
+                    }
                 }
                 main { (body) }
-                footer { "Times are UTC. " a href="https://github.com/jh85/chushogi" { "chushogi" } }
+                footer { (t.footer_times) " " a href="https://github.com/jh85/chushogi" { "chushogi" } }
             }
         }
     }
 }
 
 pub fn error_page(code: StatusCode, msg: &str) -> Markup {
-    layout(code.canonical_reason().unwrap_or("Error"), html! {
+    // Errors render without request context, so in the default language.
+    let lang = Lang::default();
+    let t = lang.strings();
+    layout(code.canonical_reason().unwrap_or("Error"), lang, "/", html! {
         h1 { (code.as_u16()) " " (code.canonical_reason().unwrap_or("")) }
         p { (msg) }
-        p { a href="/" { "Back to the leagues" } }
+        p { a href="/" { (t.back_link) } }
     })
 }
 
@@ -69,39 +87,67 @@ fn stamp(iso: &str) -> Markup {
 
 /// `600 s + 10 s Fischer`, from `leagues.toml`; a league no longer listed
 /// there has only its games left.
-fn time_control(cfg: Option<&LeagueConfig>) -> String {
-    cfg.map_or_else(|| "not in the league list".into(), LeagueConfig::describe_time)
+fn time_control(cfg: Option<&LeagueConfig>, lang: Lang) -> String {
+    match cfg {
+        None => lang.strings().not_listed.into(),
+        Some(c) => i18n::time_control_text(lang, c.total_s, c.byoyomi_s, c.increment_s),
+    }
 }
 
 /// How a league pairs: `every 30 min`, `on demand`, `test`.
-fn pairing_text(cfg: Option<&LeagueConfig>) -> String {
+fn pairing_text(cfg: Option<&LeagueConfig>, lang: Lang) -> String {
+    let t = lang.strings();
     let Some(c) = cfg else { return "–".into() };
-    let mut t = match (c.kind, c.schedule()) {
-        (_, Some(s)) => format!("every {} min", s.every_min),
-        (Kind::Test, _) => "test, on demand".into(),
-        _ => "on demand".into(),
+    let mut s = match (c.kind, c.schedule()) {
+        (_, Some(x)) => i18n::every_min(lang, x.every_min),
+        (Kind::Test, _) => t.test_on_demand.into(),
+        _ => t.on_demand.into(),
     };
     if !c.rated {
-        t.push_str(", unrated");
+        s.push_str(t.unrated_suffix);
     }
     if c.rules == RuleSet::Jcsa {
-        t.push_str(", JCSA rules");
+        s.push_str(t.jcsa_suffix);
     }
-    t
+    s
 }
 
-/// `#ROYALS_LOST` → `royals lost`.
-fn reason_text(r: &str) -> String {
-    r.trim_start_matches('#').to_lowercase().replace('_', " ")
+/// `#ROYALS_LOST` → `royals lost` (or `玉取られ`).
+fn reason_text(r: &str, lang: Lang) -> String {
+    if lang == Lang::En {
+        return r.trim_start_matches('#').to_lowercase().replace('_', " ");
+    }
+    let ja = match r.trim_start_matches('#') {
+        "RESIGN" => "投了",
+        "TIME_UP" => "時間切れ",
+        "ILLEGAL_MOVE" => "反則",
+        "ILLEGAL_ACTION" => "規定違反",
+        "ROYALS_LOST" => "玉取られ",
+        "BARE_KING" => "裸玉",
+        "STALEMATE" => "ステイルメイト",
+        "INSUFFICIENT" => "駒不足",
+        "SENNICHITE" => "千日手",
+        "OUTE_SENNICHITE" => "連続王手の千日手",
+        "MAX_MOVES" => "手数上限",
+        "CHUDAN" => "中断",
+        other => return other.to_lowercase().replace('_', " "),
+    };
+    ja.into()
 }
 
-fn score(result: Option<&str>) -> &'static str {
+fn score(result: Option<&str>, lang: Lang) -> &'static str {
     match result {
         Some("+") => "1–0",
         Some("-") => "0–1",
         Some("=") => "½–½",
-        Some(_) => "void",
-        None => "unfinished",
+        Some(_) => match lang {
+            Lang::En => "void",
+            Lang::Ja => "無効",
+        },
+        None => match lang {
+            Lang::En => "unfinished",
+            Lang::Ja => "未終了",
+        },
     }
 }
 
@@ -119,13 +165,14 @@ fn json_script(id: &str, v: &serde_json::Value) -> Markup {
     html! { script type="application/json" id=(id) { (PreEscaped(s)) } }
 }
 
-fn results_table(games: &[GameRow], show_league: bool) -> Markup {
+fn results_table(games: &[GameRow], show_league: bool, lang: Lang) -> Markup {
+    let t = lang.strings();
     html! {
         div.scroll {
             table.results {
                 thead { tr {
-                    th { "Ended" } @if show_league { th.wide { "League" } }
-                    th { "Sente" } th { "Result" } th { "Gote" } th.num.wide { "Plies" } th.wide {}
+                    th { (t.th_ended) } @if show_league { th.wide { (t.th_league) } }
+                    th { (t.th_sente) } th { (t.th_result) } th { (t.th_gote) } th.num.wide { (t.th_plies) } th.wide {}
                 } }
                 tbody {
                     @for g in games {
@@ -133,10 +180,10 @@ fn results_table(games: &[GameRow], show_league: bool) -> Markup {
                             td.time { @if let Some(e) = &g.ended_at { (stamp(e)) } }
                             @if show_league { td.wide { a href=(format!("/league/{}", g.league)) { (g.league) } } }
                             td { (player_link(&g.sente)) }
-                            td { (game_link(&g.id, score(g.result.as_deref()))) " " span.muted.wide { (g.reason.as_deref().map(reason_text).unwrap_or_default()) } }
+                            td { (game_link(&g.id, score(g.result.as_deref(), lang))) " " span.muted.wide { (g.reason.as_deref().map(|r| reason_text(r, lang)).unwrap_or_default()) } }
                             td { (player_link(&g.gote)) }
                             td.num.wide { (g.ply_count) }
-                            td.wide { (game_link(&g.id, "view")) }
+                            td.wide { (game_link(&g.id, t.view)) }
                         }
                     }
                 }
@@ -145,63 +192,168 @@ fn results_table(games: &[GameRow], show_league: bool) -> Markup {
     }
 }
 
-/// Games in progress, and when the next round starts (time, league).
-fn live_games(rows: &[LiveRow], show_league: bool, next: Option<&(String, String)>) -> Markup {
+fn live_table(rows: &[LiveRow], show_league: bool, lang: Lang) -> Markup {
+    let t = lang.strings();
     html! {
-        h2 { "Games in progress" }
-        @if rows.is_empty() {
-            p.muted { "None right now." }
-        } @else {
-            div.scroll {
-                table.live {
-                    thead { tr {
-                        th { "Started" } @if show_league { th.wide { "League" } }
-                        th { "Sente" } th { "Gote" } th.num { "Plies" } th.wide { "To move" } th {}
-                    } }
-                    tbody {
-                        @for g in rows {
-                            tr {
-                                td.time { @if !g.started_at.is_empty() { (stamp(&g.started_at)) } }
-                                @if show_league { td.wide { a href=(format!("/league/{}", g.league)) { (g.league) } } }
-                                td { (player_link(&g.sente)) }
-                                td { (player_link(&g.gote)) }
-                                td.num { (g.plies) }
-                                td.wide { @if g.sente_to_move { "☗ " (g.sente) } @else { "☖ " (g.gote) } }
-                                td { (game_link(&g.id, "watch")) }
-                            }
+        div.scroll {
+            table.live {
+                thead { tr {
+                    th { (t.th_started) } @if show_league { th.wide { (t.th_league) } }
+                    th { (t.th_sente) } th { (t.th_gote) } th.num { (t.th_plies) } th.wide { (t.th_to_move) } th {}
+                } }
+                tbody {
+                    @for g in rows {
+                        tr {
+                            td.time { @if !g.started_at.is_empty() { (stamp(&g.started_at)) } }
+                            @if show_league { td.wide { a href=(format!("/league/{}", g.league)) { (g.league) } } }
+                            td { (player_link(&g.sente)) }
+                            td { (player_link(&g.gote)) }
+                            td.num { (g.plies) }
+                            td.wide { @if g.sente_to_move { "☗ " (g.sente) } @else { "☖ " (g.gote) } }
+                            td { (game_link(&g.id, t.watch)) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+fn next_round_line(next: Option<&(String, String)>, show_league: bool, lang: Lang) -> Markup {
+    let t = lang.strings();
+    html! {
         @if let Some((at, league)) = next {
             p.muted.small {
-                "Next round: " (when(at))
+                (t.next_round) (when(at))
                 @if show_league { " (" a href=(format!("/league/{league}")) { (league) } ")" }
             }
         }
     }
 }
 
+/// Games in progress, and when the next round starts (time, league).
+fn live_games(rows: &[LiveRow], show_league: bool, next: Option<&(String, String)>, lang: Lang) -> Markup {
+    let t = lang.strings();
+    html! {
+        h2 { (t.live) }
+        @if rows.is_empty() {
+            p.muted { (t.none_live) }
+        } @else {
+            (live_table(rows, show_league, lang))
+        }
+        (next_round_line(next, show_league, lang))
+    }
+}
+
 /// The league page's games in progress; HTMX refreshes it.
-pub fn league_live(league: &str, rows: &[LiveRow], next: Option<&(String, String)>) -> Markup {
+pub fn league_live(lang: Lang, league: &str, rows: &[LiveRow], next: Option<&(String, String)>) -> Markup {
     html! {
         section #live hx-get=(format!("/league/{league}/live")) hx-trigger="every 10s" hx-swap="outerHTML" {
-            (live_games(rows, false, next))
+            (live_games(rows, false, next, lang))
         }
     }
 }
 
-/// The index's games in progress and players online; HTMX refreshes it.
-pub fn live(snap: &LobbySnapshot, rows: &[LiveRow], next: Option<&(String, String)>) -> Markup {
+/// The Online preview: the first few players, with a count when capped.
+fn online_preview(snap: &LobbySnapshot, lang: Lang) -> Markup {
+    let t = lang.strings();
+    const SHOWN: usize = 8;
+    html! {
+        @if snap.players.is_empty() {
+            p.muted { (t.nobody) }
+        } @else {
+            ul.plain {
+                @for (name, state) in snap.players.iter().take(SHOWN) {
+                    li { (player_link(name)) " " span.muted { (state.split(' ').next().unwrap_or("")) } }
+                }
+            }
+            @if snap.players.len() > SHOWN {
+                p.muted.small { (i18n::online_capped(lang, SHOWN, snap.players.len())) }
+            }
+        }
+    }
+}
+
+/// The index's online players and games in progress as preview cards; HTMX
+/// refreshes both.
+pub fn live(lang: Lang, snap: &LobbySnapshot, rows: &[LiveRow], next: Option<&(String, String)>) -> Markup {
+    let t = lang.strings();
     html! {
         section #live hx-get="/live" hx-trigger="every 10s" hx-swap="outerHTML" {
-            (live_games(rows, true, next))
-            h2 { "Online" }
-            @if snap.players.is_empty() { p.muted { "Nobody." } }
-            ul.plain {
-                @for (name, state) in &snap.players {
-                    li { (player_link(name)) " " span.muted { (state.split(' ').next().unwrap_or("")) } }
+            section.preview-card {
+                div.preview-head {
+                    h2 { a href="/online" { (t.online) } }
+                    a.view-all href="/online" { (t.view_all) }
+                }
+                (online_preview(snap, lang))
+            }
+            section.preview-card {
+                div.preview-head {
+                    h2 { a href="/games" { (t.live) } }
+                    a.view-all href="/games" { (t.view_all) }
+                }
+                @if rows.is_empty() {
+                    p.muted { (t.none_live) }
+                } @else {
+                    (live_table(rows, true, lang))
+                }
+                (next_round_line(next, true, lang))
+            }
+        }
+    }
+}
+
+/// The latest two news items, shortened.
+fn news_preview(lang: Lang) -> Markup {
+    html! {
+        @for item in news::all().iter().take(2) {
+            article.news-item {
+                p.news-head {
+                    span.muted { (item.date) } " "
+                    a href=(format!("/news#{}", item.slug)) { (item.title(lang)) }
+                }
+                p { (snippet(item.body(lang), 160)) }
+            }
+        }
+    }
+}
+
+/// The first `n` characters, with `…` when shortened.
+fn snippet(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        return s.to_owned();
+    }
+    let mut out: String = s.chars().take(n).collect();
+    out.push('…');
+    out
+}
+
+/// The top three of every league that has any standings.
+fn standings_preview(tables: &[(String, Vec<Standing>)], lang: Lang) -> Markup {
+    let t = lang.strings();
+    html! {
+        @if tables.is_empty() {
+            p.muted { (t.no_rated) }
+        }
+        @for (name, table) in tables {
+            h3 { a href=(format!("/league/{name}")) { (name) } }
+            div.scroll {
+                table.mini {
+                    thead { tr { th.num { (t.th_rank) } th { (t.th_player) } th.num { (t.th_rating) } } }
+                    tbody {
+                        @for (i, s) in table.iter().take(3).enumerate() {
+                            tr {
+                                td.num { (i + 1) }
+                                td { (player_link(&s.player)) }
+                                td.num {
+                                    @match s.rating {
+                                        Some(r) => { (format!("{r:.0}")) }
+                                        None => { "–" }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -209,140 +361,135 @@ pub fn live(snap: &LobbySnapshot, rows: &[LiveRow], next: Option<&(String, Strin
 }
 
 pub fn index(
+    lang: Lang,
     leagues: &[LeagueInfo],
     snap: &LobbySnapshot,
     live_rows: &[LiveRow],
     next: Option<&(String, String)>,
     recent: &[GameRow],
+    tables: &[(String, Vec<Standing>)],
 ) -> Markup {
-    layout("Leagues", html! {
-        h1 { "Leagues" }
-        div.scroll {
-            table {
-                thead { tr { th { "League" } th.wide { "Time control" } th { "Schedule" } th { "Next round" } th.num.wide { "Games" } } }
-                tbody {
-                    @for l in leagues {
-                        tr {
-                            td { a href=(format!("/league/{}", l.name)) { (l.name) } }
-                            td.wide { (time_control(l.config.as_ref())) }
-                            td { (pairing_text(l.config.as_ref())) }
-                            td.time { @if let Some(t) = l.next_round() { (stamp(&t)) } @else { "–" } }
-                            td.num.wide { (l.games) }
+    let t = lang.strings();
+    layout(t.leagues, lang, "/", html! {
+        h1 { (t.home_title) }
+        section.preview-card {
+            div.preview-head {
+                h2 { a href="/news" { (t.news) } }
+                a.view-all href="/news" { (t.view_all) }
+            }
+            (news_preview(lang))
+        }
+        section.preview-card {
+            div.preview-head {
+                h2 { a href="/leagues" { (t.leagues) } }
+                a.view-all href="/leagues" { (t.view_all) }
+            }
+            div.scroll {
+                table {
+                    thead { tr { th { (t.th_league) } th { (t.th_schedule) } th { (t.th_next) } } }
+                    tbody {
+                        @for l in leagues {
+                            tr {
+                                td { a href=(format!("/league/{}", l.name)) { (l.name) } }
+                                td { (pairing_text(l.config.as_ref(), lang)) }
+                                td.time { @if let Some(x) = l.next_round() { (stamp(&x)) } @else { "–" } }
+                            }
                         }
                     }
                 }
             }
         }
-        (live(snap, live_rows, next))
-        h2 { "Latest results" }
-        (results_table(recent, true))
+        (live(lang, snap, live_rows, next))
+        section.preview-card {
+            div.preview-head {
+                h2 { a href="/results" { (t.results) } }
+                a.view-all href="/results" { (t.view_all) }
+            }
+            (results_table(recent, true, lang))
+        }
+        section.preview-card {
+            div.preview-head {
+                h2 { a href="/standings" { (t.standings) } }
+                a.view-all href="/standings" { (t.view_all) }
+            }
+            (standings_preview(tables, lang))
+        }
     })
 }
 
-pub fn standings(league: &str, table: &[Standing]) -> Markup {
+fn standings_table(table: &[Standing], lang: Lang) -> Markup {
+    let t = lang.strings();
     html! {
-        div #standings.scroll hx-get=(format!("/league/{league}/standings")) hx-trigger="every 30s" hx-swap="outerHTML" {
-            table.standings {
-                thead { tr {
-                    th.num { "#" } th { "Player" } th.num { "Rating" } th.num { "Games" }
-                    th.num { "W" } th.num { "D" } th.num { "L" } th.wide { "Last played" }
-                } }
-                tbody {
-                    @for (i, s) in table.iter().enumerate() {
-                        tr.provisional[!s.published()] {
-                            td.num { (i + 1) }
-                            td { (player_link(&s.player)) }
-                            td.num {
-                                @match s.rating {
-                                    Some(r) => { (format!("{r:.0}")) @if !s.published() { abbr title=(format!("provisional: under {PUBLISH_AFTER} rated games")) { "?" } } }
-                                    None => { "–" }
-                                }
+        table.standings {
+            thead { tr {
+                th.num { (t.th_rank) } th { (t.th_player) } th.num { (t.th_rating) } th.num { (t.th_games) }
+                th.num { (t.th_w) } th.num { (t.th_d) } th.num { (t.th_l) } th.wide { (t.th_last) }
+            } }
+            tbody {
+                @for (i, s) in table.iter().enumerate() {
+                    tr.provisional[!s.published()] {
+                        td.num { (i + 1) }
+                        td { (player_link(&s.player)) }
+                        td.num {
+                            @match s.rating {
+                                Some(r) => { (format!("{r:.0}")) @if !s.published() { abbr title=(i18n::prov_title(lang, PUBLISH_AFTER)) { "?" } } }
+                                None => { "–" }
                             }
-                            td.num { (s.rated_games) }
-                            td.num { (s.wins) } td.num { (s.draws) } td.num { (s.losses) }
-                            td.time.wide { @if let Some(t) = &s.last_played { (stamp(t)) } }
                         }
+                        td.num { (s.rated_games) }
+                        td.num { (s.wins) } td.num { (s.draws) } td.num { (s.losses) }
+                        td.time.wide { @if let Some(x) = &s.last_played { (stamp(x)) } }
                     }
                 }
             }
-            p.muted.small { "Bradley–Terry fit over all rated games, 200 points = 76% expected score, mean 1500; "
-                "published from " (PUBLISH_AFTER) " games (“?” = provisional)." }
         }
+        p.muted.small { (i18n::standings_note(lang, PUBLISH_AFTER)) }
     }
 }
 
-fn chart_table(c: &Chart) -> Markup {
+pub fn standings(lang: Lang, league: &str, table: &[Standing]) -> Markup {
     html! {
-        details.table-view {
-            summary { "Rating by " (c.x_title) " as a table" }
-            div.scroll {
-                table {
-                    thead { tr { th { (c.x_title) } @for s in &c.series { th.num { (s.name) } } } }
-                    tbody {
-                        @for (i, label) in c.labels.iter().enumerate() {
-                            tr {
-                                td.time { (label) }
-                                @for s in &c.series {
-                                    td.num { @match s.values[i] {
-                                        Some((r, g)) => { (format!("{r:.0}")) @if g < PUBLISH_AFTER { "?" } }
-                                        None => { "–" }
-                                    } }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        div #standings.scroll hx-get=(format!("/league/{league}/standings")) hx-trigger="every 30s" hx-swap="outerHTML" {
+            (standings_table(table, lang))
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn league(
+    lang: Lang,
     name: &str,
     cfg: Option<&LeagueConfig>,
     table: &[Standing],
-    chart: &Chart,
     recent: &[GameRow],
     rounds: &[RoundLine],
     n_rounds: i64,
     live: &[LiveRow],
     next: Option<&(String, String)>,
 ) -> Markup {
-    layout(name, html! {
+    let t = lang.strings();
+    layout(name, lang, &format!("/league/{name}"), html! {
         h1 { (name) }
         p.meta {
-            (time_control(cfg))
+            (time_control(cfg, lang))
             @if let Some(s) = cfg.and_then(LeagueConfig::schedule) {
-                " · a round every " (s.every_min) " min, cutoff " (s.cutoff_s) " s"
+                " · " (i18n::every_round(lang, s.every_min, s.cutoff_s))
             } @else if cfg.is_some() {
-                " · " (pairing_text(cfg))
+                " · " (pairing_text(cfg, lang))
             }
             " · " a href=(format!("/api/games?league={name}")) { "JSON" }
         }
-        (league_live(name, live, next))
-        h2 { "Standings" }
-        (standings(name, table))
-        h2 { "Rating curves" }
-        figure.chart.rc {
-            (chart::svg(chart))
-            div.tooltip hidden {}
-            figcaption.muted.small {
-                "Each player's rating as the next " (chart.x_title) " began"
-                @if chart.omitted > 0 { "; " (chart.omitted) " lower-rated players not drawn" }
-                ". " a href=(format!("/league/{name}/rating.svg")) { "SVG" }
-            }
-        }
-        (chart_table(chart))
-        script src="/static/chart.js" defer {}
-        h2 { "Latest results" }
-        (results_table(recent, false))
+        (league_live(lang, name, live, next))
+        h2 { (t.standings) }
+        (standings(lang, name, table))
+        h2 { (t.results) }
+        (results_table(recent, false, lang))
         @if n_rounds > 0 {
-            h2 { "Rounds" }
-            p.muted.small { (n_rounds) " rounds so far; the latest:" }
+            h2 { (t.rounds) }
+            p.muted.small { (i18n::rounds_sub(lang, n_rounds)) }
             div.scroll {
                 table {
-                    thead { tr { th { "Round" } th.num.wide { "Queued" } th { "Pairings (sente vs gote)" } th { "Sat out" } } }
+                    thead { tr { th { (t.th_round) } th.num.wide { (t.th_queued) } th { (t.th_pairings) } th { (t.th_sat_out) } } }
                     tbody {
                         @for r in rounds {
                             tr {
@@ -362,7 +509,8 @@ pub fn league(
 }
 
 /// The board, clocks, controls and move list; filled in by board.js.
-fn board_block(sente: &str, gote: &str, moves: &[(String, String)]) -> Markup {
+fn board_block(sente: &str, gote: &str, moves: &[(String, String)], lang: Lang) -> Markup {
+    let t = lang.strings();
     html! {
         div.game-layout {
             div.board-col {
@@ -378,19 +526,19 @@ fn board_block(sente: &str, gote: &str, moves: &[(String, String)]) -> Markup {
                     span.clock #clock-b {}
                 }
                 div.controls {
-                    button type="button" data-step="first" title="first position" { "⏮" }
-                    button type="button" data-step="back" title="back" { "◀" }
+                    button type="button" data-step="first" title=(t.t_first) { "⏮" }
+                    button type="button" data-step="back" title=(t.t_back) { "◀" }
                     span #ply.muted {}
-                    button type="button" data-step="fwd" title="forward" { "▶" }
-                    button type="button" data-step="last" title="latest position" { "⏭" }
-                    button type="button" #pieces title="letters or kanji" { "漢/A" }
+                    button type="button" data-step="fwd" title=(t.t_fwd) { "▶" }
+                    button type="button" data-step="last" title=(t.t_last) { "⏭" }
+                    button type="button" #pieces title=(t.t_pieces) { "漢/A" }
                     span #sel-info.muted {}
                 }
-                p.hint-legend.muted.small { "Click a piece to see where it can move." }
+                p.hint-legend.muted.small { (t.hint_legend) }
             }
             aside.panel-col {
                 section.moves-panel {
-                    h2 { "Moves" }
+                    h2 { (t.moves_h) }
                     ol #moves.moves {
                         @for (side, usi) in moves {
                             li { span.mark { (if side == "b" { "☗" } else { "☖" }) } (usi) }
@@ -402,22 +550,24 @@ fn board_block(sente: &str, gote: &str, moves: &[(String, String)]) -> Markup {
     }
 }
 
-pub fn live_game(st: &LiveState, cfg: Option<&LeagueConfig>) -> Markup {
+pub fn live_game(lang: Lang, st: &LiveState, cfg: Option<&LeagueConfig>) -> Markup {
+    let t = lang.strings();
     let data = serde_json::json!({ "live": true, "events": format!("/game/{}/events", st.id), "state": st });
     let moves: Vec<(String, String)> = st.moves.iter().map(|m| (m.side.to_owned(), m.usi.clone())).collect();
-    layout(&format!("{} vs {}", st.sente, st.gote), html! {
-        h1 { (st.sente) " vs " (st.gote) }
+    layout(&format!("{} {} {}", st.sente, t.vs, st.gote), lang, &format!("/game/{}", st.id), html! {
+        h1 { (st.sente) " " (t.vs) " " (st.gote) }
         p.meta {
-            a href=(format!("/league/{}", st.league)) { (st.league) } " · " (time_control(cfg)) " · "
+            a href=(format!("/league/{}", st.league)) { (st.league) } " · " (time_control(cfg, lang)) " · "
             span #status.live { @if st.started { "live" } @else { "starting" } }
         }
-        (board_block(&st.sente, &st.gote, &moves))
+        (board_block(&st.sente, &st.gote, &moves, lang))
         (json_script("game-data", &data))
         script src="/static/board.js" defer {}
     })
 }
 
-pub fn finished_game(g: &GameRow, cfg: Option<&LeagueConfig>, initial_sfen: &str, moves: &[MoveRow]) -> Markup {
+pub fn finished_game(lang: Lang, g: &GameRow, cfg: Option<&LeagueConfig>, initial_sfen: &str, moves: &[MoveRow]) -> Markup {
+    let t = lang.strings();
     let used = |side: &str| moves.iter().filter(|m| m.side == side).map(|m| m.elapsed_ms).sum::<i64>();
     let data = serde_json::json!({
         "live": false,
@@ -427,24 +577,30 @@ pub fn finished_game(g: &GameRow, cfg: Option<&LeagueConfig>, initial_sfen: &str
     });
     let list: Vec<(String, String)> = moves.iter().map(|m| (m.side.to_owned(), m.usi.clone())).collect();
     let dir = g.record_dir();
-    layout(&format!("{} vs {}", g.sente, g.gote), html! {
-        h1 { (g.sente) " vs " (g.gote) }
+    layout(&format!("{} {} {}", g.sente, t.vs, g.gote), lang, &format!("/game/{}", g.id), html! {
+        h1 { (g.sente) " " (t.vs) " " (g.gote) }
         p.meta {
-            a href=(format!("/league/{}", g.league)) { (g.league) } " · " (time_control(cfg)) " · "
+            a href=(format!("/league/{}", g.league)) { (g.league) } " · " (time_control(cfg, lang)) " · "
             span #status {
                 @if let Some(e) = &g.ended_at {
-                    (score(g.result.as_deref())) " " (g.reason.as_deref().map(reason_text).unwrap_or_default())
-                    " after " (g.ply_count) " plies · " (when(e))
-                    @if !g.rated { " · unrated" }
+                    @if lang == Lang::En {
+                        (score(g.result.as_deref(), lang)) " " (g.reason.as_deref().map(|r| reason_text(r, lang)).unwrap_or_default())
+                        " after " (g.ply_count) " plies · " (when(e))
+                        @if !g.rated { " · " (t.unrated) }
+                    } @else {
+                        (score(g.result.as_deref(), lang)) " " (g.reason.as_deref().map(|r| reason_text(r, lang)).unwrap_or_default())
+                        "（" (g.ply_count) "手）· " (when(e))
+                        @if !g.rated { " · " (t.unrated) }
+                    }
                 } @else {
                     // Not live and never finished: the server stopped during it.
-                    "unfinished after " (moves.len()) " plies (the server stopped during the game)"
+                    (i18n::unfinished_line(lang, moves.len()))
                 }
             }
         }
-        (board_block(&g.sente, &g.gote, &list))
+        (board_block(&g.sente, &g.gote, &list, lang))
         @if g.ended_at.is_some() {
-            h2 { "Record" }
+            h2 { (t.record_h) }
             p.downloads {
                 @for f in ["game.csa", "record.json", "moves.usi", "positions.sfen", "positions.tsv"] {
                     a href=(format!("/records/{dir}/{f}")) download=(format!("{}-{f}", g.id)) { (f) } " "
@@ -457,20 +613,22 @@ pub fn finished_game(g: &GameRow, cfg: Option<&LeagueConfig>, initial_sfen: &str
 }
 
 pub fn player(
+    lang: Lang,
     name: &str,
     online: Option<&str>,
     ratings: &[(String, f64, i64)],
     h2h: &BTreeMap<(String, String), HeadToHead>,
     games: &[GameRow],
 ) -> Markup {
+    let t = lang.strings();
     let shown = &games[..games.len().min(300)];
-    layout(name, html! {
+    layout(name, lang, &format!("/player/{name}"), html! {
         h1 { (name) }
-        p.meta { @match online { Some(s) => { "online, " (s) } None => { "offline" } } }
+        p.meta { @match online { Some(s) => { (t.online_prefix) (s) } None => { (t.offline) } } }
         @if !ratings.is_empty() {
-            h2 { "Ratings" }
+            h2 { (t.ratings_h) }
             div.scroll { table {
-                thead { tr { th { "League" } th.num { "Rating" } th.num { "Rated games" } } }
+                thead { tr { th { (t.th_league) } th.num { (t.th_rating) } th.num { (t.th_rated_games) } } }
                 tbody { @for (league, r, n) in ratings {
                     tr {
                         td { a href=(format!("/league/{league}")) { (league) } }
@@ -480,9 +638,9 @@ pub fn player(
                 } }
             } }
         }
-        h2 { "Head to head" }
+        h2 { (t.h2h_h) }
         div.scroll { table {
-            thead { tr { th.wide { "League" } th { "Opponent" } th.num { "W" } th.num { "D" } th.num { "L" } th.num { "Score" } } }
+            thead { tr { th.wide { (t.th_league) } th { (t.th_opponent) } th.num { (t.th_w) } th.num { (t.th_d) } th.num { (t.th_l) } th.num { (t.th_score) } } }
             tbody { @for ((league, _), h) in h2h {
                 @let n = h.wins + h.draws + h.losses;
                 tr {
@@ -492,10 +650,10 @@ pub fn player(
                 }
             } }
         } }
-        h2 { "Games" }
-        p.muted.small { (games.len()) " games" @if games.len() > shown.len() { ", the latest " (shown.len()) " shown" } "." }
+        h2 { (t.games_h) }
+        p.muted.small { (i18n::games_count(lang, games.len(), shown.len())) }
         div.scroll { table.results {
-            thead { tr { th { "Started" } th.wide { "League" } th { "Colour" } th { "Opponent" } th { "Result" } th.num.wide { "Plies" } th.wide { "Record" } } }
+            thead { tr { th { (t.th_started) } th.wide { (t.th_league) } th { (t.th_colour) } th { (t.th_opponent) } th { (t.th_result) } th.num.wide { (t.th_plies) } th.wide { (t.record_h) } } }
             tbody { @for g in shown {
                 @let sente = g.sente == name;
                 @let mine = match (g.result.as_deref(), sente) {
@@ -508,27 +666,116 @@ pub fn player(
                 tr {
                     td.time { (stamp(&g.started_at)) }
                     td.wide { (g.league) }
-                    td { (if sente { "☗" } else { "☖" }) span.wide { (if sente { " sente" } else { " gote" }) } }
+                    td { (if sente { "☗" } else { "☖" }) span.wide { (if sente { t.colour_sente } else { t.colour_gote }) } }
                     td { (player_link(if sente { &g.gote } else { &g.sente })) }
-                    td { (game_link(&g.id, mine)) " " span.muted.wide { (g.reason.as_deref().map(reason_text).unwrap_or_default()) } }
+                    td { (game_link(&g.id, i18n::result_word(lang, mine))) " " span.muted.wide { (g.reason.as_deref().map(|r| reason_text(r, lang)).unwrap_or_default()) } }
                     td.num.wide { (g.ply_count) }
-                    td.wide { @if g.ended_at.is_some() { (game_link(&g.id, "view")) } }
+                    td.wide { @if g.ended_at.is_some() { (game_link(&g.id, t.view)) } }
                 }
             } }
         } }
     })
 }
 
-pub fn listing(base: &str, entries: &[(String, bool)]) -> Markup {
+pub fn listing(lang: Lang, path: &str, base: &str, entries: &[(String, bool)]) -> Markup {
     let title = if base.is_empty() { "records".to_owned() } else { format!("records/{base}") };
     let prefix = if base.is_empty() { "/records/".to_owned() } else { format!("/records/{base}/") };
-    layout(&title, html! {
+    layout(&title, lang, path, html! {
         h1 { (title) }
         ul.plain.listing {
             @if !base.is_empty() { li { a href=(format!("{prefix}..")) { "../" } } }
             @for (name, dir) in entries {
                 li { a href=(format!("{prefix}{name}{}", if *dir { "/" } else { "" })) { (name) @if *dir { "/" } } }
             }
+        }
+    })
+}
+
+pub fn news_page(lang: Lang) -> Markup {
+    let t = lang.strings();
+    layout(t.news, lang, "/news", html! {
+        h1 { (t.news) }
+        @for item in news::all() {
+            article.news-full id=(item.slug) {
+                h2 { (item.title(lang)) }
+                p.meta { (item.date) }
+                p { (item.body(lang)) }
+            }
+        }
+    })
+}
+
+pub fn leagues_page(lang: Lang, leagues: &[LeagueInfo]) -> Markup {
+    let t = lang.strings();
+    layout(t.leagues, lang, "/leagues", html! {
+        h1 { (t.leagues) }
+        div.scroll {
+            table {
+                thead { tr { th { (t.th_league) } th.wide { (t.th_time) } th { (t.th_schedule) } th { (t.th_next) } th.num.wide { (t.th_games) } } }
+                tbody {
+                    @for l in leagues {
+                        tr {
+                            td { a href=(format!("/league/{}", l.name)) { (l.name) } }
+                            td.wide { (time_control(l.config.as_ref(), lang)) }
+                            td { (pairing_text(l.config.as_ref(), lang)) }
+                            td.time { @if let Some(x) = l.next_round() { (stamp(&x)) } @else { "–" } }
+                            td.num.wide { (l.games) }
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
+pub fn online_page(lang: Lang, snap: &LobbySnapshot) -> Markup {
+    let t = lang.strings();
+    layout(t.online, lang, "/online", html! {
+        h1 { (t.online) }
+        @if snap.players.is_empty() {
+            p.muted { (t.nobody) }
+        } @else {
+            p.muted.small { (i18n::online_count(lang, snap.players.len())) }
+            ul.plain {
+                @for (name, state) in &snap.players {
+                    li { (player_link(name)) " " span.muted { (state) } }
+                }
+            }
+        }
+    })
+}
+
+pub fn games_page(lang: Lang, rows: &[LiveRow], next: Option<&(String, String)>) -> Markup {
+    let t = lang.strings();
+    layout(t.live, lang, "/games", html! {
+        h1 { (t.live) }
+        @if rows.is_empty() {
+            p.muted { (t.none_live) }
+        } @else {
+            (live_table(rows, true, lang))
+        }
+        (next_round_line(next, true, lang))
+    })
+}
+
+pub fn results_page(lang: Lang, games: &[GameRow]) -> Markup {
+    let t = lang.strings();
+    layout(t.results_full, lang, "/results", html! {
+        h1 { (t.results_full) }
+        (results_table(games, true, lang))
+    })
+}
+
+pub fn standings_page(lang: Lang, tables: &[(String, Vec<Standing>)]) -> Markup {
+    let t = lang.strings();
+    layout(t.standings, lang, "/standings", html! {
+        h1 { (t.standings) }
+        @if tables.is_empty() {
+            p.muted { (t.no_rated) }
+        }
+        @for (name, table) in tables {
+            h2 { a href=(format!("/league/{name}")) { (name) } }
+            div.scroll { (standings_table(table, lang)) }
         }
     })
 }

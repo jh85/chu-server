@@ -473,10 +473,11 @@ async fn floodgate_round_pairs_the_pool_and_rates_the_games() {
     assert_eq!(history, 2 + 4, "a refit after each game: 2 players, then 4");
 }
 
-/// GET over HTTP/1.1, `Connection: close`: (status, content type, body).
-async fn http_get(ts: &TestServer, path: &str) -> (u16, String, String) {
+/// GET over HTTP/1.1, `Connection: close`, plus `extra` header lines:
+/// (status, head, body).
+async fn http_raw(ts: &TestServer, path: &str, extra: &str) -> (u16, String, String) {
     let mut sock = TcpStream::connect(ts.http).await.unwrap();
-    let req = format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+    let req = format!("GET {path} HTTP/1.1\r\nHost: test\r\n{extra}Connection: close\r\n\r\n");
     sock.write_all(req.as_bytes()).await.unwrap();
     let mut raw = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), tokio::io::AsyncReadExt::read_to_end(&mut sock, &mut raw))
@@ -486,11 +487,17 @@ async fn http_get(ts: &TestServer, path: &str) -> (u16, String, String) {
     let raw = String::from_utf8_lossy(&raw).into_owned();
     let (head, body) = raw.split_once("\r\n\r\n").unwrap();
     let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, head.to_owned(), body.to_owned())
+}
+
+/// GET in English: (status, content type, body).
+async fn http_get(ts: &TestServer, path: &str) -> (u16, String, String) {
+    let (status, head, body) = http_raw(ts, path, "Cookie: lang=en\r\n").await;
     let kind = head
         .lines()
         .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-type: ").map(str::to_owned))
         .unwrap_or_default();
-    (status, kind, body.to_owned())
+    (status, kind, body)
 }
 
 /// An open SSE stream: yields (event, data).
@@ -613,18 +620,52 @@ async fn web_pages_records_api_and_live_stream() {
         ("/league/blitz", "30 s + 10 s byoyomi · on demand, JCSA rules"),
         ("/player/alice", "bob"),
         ("/live", "Online"),
+        ("/news", "Bot developer documentation"),
+        ("/leagues", "Time control"),
+        ("/online", "Online"),
+        ("/games", "Games in progress"),
+        ("/results", "Results"),
+        ("/standings", "Standings"),
     ] {
         let (status, _, body) = http_get(&ts, path).await;
         assert_eq!(status, 200, "{path}");
         assert!(body.contains(want), "{path}: {body}");
     }
-    let (status, kind, svg) = http_get(&ts, "/league/rapid/rating.svg").await;
-    assert_eq!((status, kind.as_str()), (200, "image/svg+xml; charset=utf-8"));
-    assert!(svg.contains("<svg") && svg.contains("No rated games yet"));
-    for path in ["/league/nope-1-1", "/game/nope", "/player/nobody", "/records/nope", "/static/nope.js", "/nope"] {
+    // The combined rating chart is gone.
+    for path in [
+        "/league/nope-1-1",
+        "/game/nope",
+        "/player/nobody",
+        "/records/nope",
+        "/static/nope.js",
+        "/league/rapid/rating.svg",
+        "/nope",
+    ] {
         assert_eq!(http_get(&ts, path).await.0, 404, "{path}");
     }
     // A finished game's stream says so at once.
     let (ev, _) = Sse::open(&ts, &format!("/game/{id}/events")).await.next().await;
     assert_eq!(ev, "gone");
+}
+
+#[tokio::test]
+async fn web_language_default_and_switcher() {
+    let ts = server("weblang").await;
+    // First-time visitors get Japanese, with a switcher back to the same page.
+    let (status, _, body) = http_raw(&ts, "/", "").await;
+    assert_eq!(status, 200);
+    assert!(body.contains("オンライン") && body.contains("/lang/en?next=/"), "{body}");
+    // The switcher sets a cookie and redirects to the same page.
+    let (status, head, _) = http_raw(&ts, "/lang/en?next=/news", "").await;
+    assert_eq!(status, 303);
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("location: /news"), "{head}");
+    assert!(head.contains("set-cookie: lang=en; path=/"), "{head}");
+    // Unknown languages 404; off-site redirects fall back to `/`.
+    assert_eq!(http_raw(&ts, "/lang/fr?next=/news", "").await.0, 404);
+    for bad in ["https://evil.example/", "//evil.example/"] {
+        let (status, head, _) = http_raw(&ts, &format!("/lang/en?next={bad}"), "").await;
+        assert_eq!(status, 303, "{bad}");
+        assert!(head.to_ascii_lowercase().contains("location: /\r\n"), "{bad}: {head}");
+    }
 }

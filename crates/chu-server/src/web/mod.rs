@@ -2,19 +2,23 @@
 //! server-rendered pages over the database and the lobby, an SSE stream per
 //! live game, the record tree and a JSON API.
 //!
-//! - `/` leagues, next rounds, games in progress (refreshed by HTMX, as
-//!   `/live`), players online
+//! - `/` dashboard previews (news, leagues, online, games in progress,
+//!   results, standings), each linking to its full page; the live sections
+//!   refresh by HTMX, as `/live`
+//! - `/news`, `/leagues`, `/online`, `/games`, `/results`, `/standings`
 //! - `/league/{name}` games in progress (`/league/{name}/live`) and standings
-//!   (both refreshed by HTMX), latest results, rounds, rating curves
-//!   (`/league/{name}/rating.svg` on its own)
+//!   (both refreshed by HTMX), latest results, rounds
 //! - `/game/{id}` board and moves; live games stream `/game/{id}/events`
 //! - `/player/{name}` ratings, head-to-head, history with record downloads
 //! - `/records/…` the record tree; `/api/games?league=&since=&limit=` JSON
+//! - `/lang/{ja,en}?next=` sets the UI language (cookie) and redirects back
 //!
 //! Reads go through a read-only pool of their own; the store task stays the
 //! only writer.
 
 mod chart;
+mod i18n;
+mod news;
 mod pages;
 
 use std::collections::BTreeMap;
@@ -25,7 +29,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -69,10 +73,16 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/live", get(live_fragment))
+        .route("/news", get(news_page))
+        .route("/leagues", get(leagues_page))
+        .route("/online", get(online_page))
+        .route("/games", get(games_page))
+        .route("/results", get(results_page))
+        .route("/standings", get(standings_page))
+        .route("/lang/{lang}", get(set_lang))
         .route("/league/{name}", get(league))
         .route("/league/{name}/live", get(league_live_fragment))
         .route("/league/{name}/standings", get(standings_fragment))
-        .route("/league/{name}/rating.svg", get(rating_svg))
         .route("/game/{id}", get(game))
         .route("/game/{id}/events", get(game_events))
         .route("/player/{name}", get(player))
@@ -219,25 +229,6 @@ async fn standings(db: &SqlitePool, league: &str) -> Result<Vec<Standing>, sqlx:
     Ok(v)
 }
 
-async fn league_chart(db: &SqlitePool, league: &str) -> Result<Chart, sqlx::Error> {
-    let rounds: Vec<(String,)> = sqlx::query_as("SELECT scheduled_at FROM rounds WHERE league = ? ORDER BY scheduled_at")
-        .bind(league)
-        .fetch_all(db)
-        .await?;
-    let rows: Vec<(String, f64, i64, String)> = sqlx::query_as(
-        "SELECT player, rating, games, computed_at FROM rating_history WHERE league = ? ORDER BY computed_at, rowid",
-    )
-    .bind(league)
-    .fetch_all(db)
-    .await?;
-    let rounds: Vec<String> = rounds.into_iter().map(|r| r.0).collect();
-    let history: Vec<HistoryRow> = rows
-        .into_iter()
-        .map(|(player, rating, games, computed_at)| HistoryRow { player, rating, games: games as u32, computed_at })
-        .collect();
-    Ok(chart::build(&rounds, &history))
-}
-
 /// A league as the index lists it.
 pub struct LeagueInfo {
     pub name: String,
@@ -339,24 +330,38 @@ async fn snapshot(lobby: &LobbyTx) -> LobbySnapshot {
 
 // ---------------------------------------------------------------- pages
 
-async fn index(State(ctx): Shared) -> WebResult<Response> {
-    let leagues = leagues(&ctx).await?;
+async fn index(headers: HeaderMap, State(ctx): Shared) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    let infos = leagues(&ctx).await?;
     let snap = snapshot(&ctx.lobby).await;
     let live = live_rows(&ctx.db, &snap, None).await?;
-    let recent = recent_games(&ctx.db, None, 15).await?;
-    Ok(pages::index(&leagues, &snap, &live, next_round(&ctx, None).as_ref(), &recent).into_response())
+    let recent = recent_games(&ctx.db, None, 5).await?;
+    let mut tables = Vec::new();
+    for l in &infos {
+        let t = standings(&ctx.db, &l.name).await?;
+        if !t.is_empty() {
+            tables.push((l.name.clone(), t));
+        }
+    }
+    Ok(pages::index(lang, &infos, &snap, &live, next_round(&ctx, None).as_ref(), &recent, &tables).into_response())
 }
 
-async fn live_fragment(State(ctx): Shared) -> WebResult<Response> {
+async fn live_fragment(State(ctx): Shared, headers: HeaderMap) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
     let snap = snapshot(&ctx.lobby).await;
     let live = live_rows(&ctx.db, &snap, None).await?;
-    Ok(pages::live(&snap, &live, next_round(&ctx, None).as_ref()).into_response())
+    Ok(pages::live(lang, &snap, &live, next_round(&ctx, None).as_ref()).into_response())
 }
 
-async fn league_live_fragment(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Response> {
+async fn league_live_fragment(
+    State(ctx): Shared,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
     check_league(&ctx, &name, league_known(&ctx.db, &name).await?)?;
     let live = live_rows(&ctx.db, &snapshot(&ctx.lobby).await, Some(&name)).await?;
-    Ok(pages::league_live(&name, &live, next_round(&ctx, Some(&name)).as_ref()).into_response())
+    Ok(pages::league_live(lang, &name, &live, next_round(&ctx, Some(&name)).as_ref()).into_response())
 }
 
 impl Ctx {
@@ -378,10 +383,10 @@ async fn league_known(db: &SqlitePool, name: &str) -> Result<bool, sqlx::Error> 
     Ok(n > 0)
 }
 
-async fn league(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Response> {
+async fn league(State(ctx): Shared, headers: HeaderMap, Path(name): Path<String>) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
     let cfg = check_league(&ctx, &name, league_known(&ctx.db, &name).await?)?;
     let table = standings(&ctx.db, &name).await?;
-    let chart = league_chart(&ctx.db, &name).await?;
     let recent = recent_games(&ctx.db, Some(&name), 30).await?;
     let rounds: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT scheduled_at, pool_json, paired_json, sat_out FROM rounds WHERE league = ? ORDER BY scheduled_at DESC LIMIT 8",
@@ -402,20 +407,74 @@ async fn league(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Respo
         .collect();
     let live = live_rows(&ctx.db, &snapshot(&ctx.lobby).await, Some(&name)).await?;
     let next = next_round(&ctx, Some(&name));
-    Ok(pages::league(&name, cfg.as_ref(), &table, &chart, &recent, &rounds, n_rounds, &live, next.as_ref())
+    Ok(pages::league(lang, &name, cfg.as_ref(), &table, &recent, &rounds, n_rounds, &live, next.as_ref())
         .into_response())
 }
 
-async fn standings_fragment(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Response> {
+async fn standings_fragment(State(ctx): Shared, headers: HeaderMap, Path(name): Path<String>) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
     check_league(&ctx, &name, league_known(&ctx.db, &name).await?)?;
-    Ok(pages::standings(&name, &standings(&ctx.db, &name).await?).into_response())
+    Ok(pages::standings(lang, &name, &standings(&ctx.db, &name).await?).into_response())
 }
 
-async fn rating_svg(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Response> {
-    check_league(&ctx, &name, league_known(&ctx.db, &name).await?)?;
-    let chart = league_chart(&ctx.db, &name).await?;
-    let body = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n{}", chart::svg(&chart).into_string());
-    Ok(([(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")], body).into_response())
+async fn news_page(headers: HeaderMap) -> Response {
+    pages::news_page(i18n::Lang::from_headers(&headers)).into_response()
+}
+
+async fn leagues_page(State(ctx): Shared, headers: HeaderMap) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    Ok(pages::leagues_page(lang, &leagues(&ctx).await?).into_response())
+}
+
+async fn online_page(State(ctx): Shared, headers: HeaderMap) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    Ok(pages::online_page(lang, &snapshot(&ctx.lobby).await).into_response())
+}
+
+async fn games_page(State(ctx): Shared, headers: HeaderMap) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    let live = live_rows(&ctx.db, &snapshot(&ctx.lobby).await, None).await?;
+    Ok(pages::games_page(lang, &live, next_round(&ctx, None).as_ref()).into_response())
+}
+
+async fn results_page(State(ctx): Shared, headers: HeaderMap) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    Ok(pages::results_page(lang, &recent_games(&ctx.db, None, 100).await?).into_response())
+}
+
+async fn standings_page(State(ctx): Shared, headers: HeaderMap) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    let mut tables = Vec::new();
+    for l in leagues(&ctx).await? {
+        let t = standings(&ctx.db, &l.name).await?;
+        if !t.is_empty() {
+            tables.push((l.name, t));
+        }
+    }
+    Ok(pages::standings_page(lang, &tables).into_response())
+}
+
+#[derive(Deserialize)]
+struct LangQuery {
+    next: Option<String>,
+}
+
+/// Sets the UI language cookie and redirects back to `next` (same-site only).
+async fn set_lang(Path(which): Path<String>, Query(q): Query<LangQuery>) -> Response {
+    let code = match which.as_str() {
+        "ja" => "ja",
+        "en" => "en",
+        _ => return not_found("No such language.").into_response(),
+    };
+    let next = q.next.unwrap_or_else(|| "/".into());
+    let next = if next.starts_with('/') && !next.starts_with("//") { next } else { "/".into() };
+    let mut head = HeaderMap::new();
+    head.insert(header::LOCATION, HeaderValue::from_str(&next).unwrap_or_else(|_| HeaderValue::from_static("/")));
+    head.insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&format!("lang={code}; Path=/; Max-Age=31536000; SameSite=Lax")).unwrap(),
+    );
+    (StatusCode::SEE_OTHER, head, "").into_response()
 }
 
 /// A finished game's move with the position after it.
@@ -427,9 +486,10 @@ pub struct MoveRow {
     pub sfen: String,
 }
 
-async fn game(State(ctx): Shared, Path(id): Path<String>) -> WebResult<Response> {
+async fn game(State(ctx): Shared, headers: HeaderMap, Path(id): Path<String>) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
     if let Some((state, _)) = watch(&ctx.lobby, &id).await {
-        return Ok(pages::live_game(&state, ctx.league(&state.league)).into_response());
+        return Ok(pages::live_game(lang, &state, ctx.league(&state.league)).into_response());
     }
     let q = format!("SELECT {GAME_COLS} FROM games WHERE id = ?");
     let row: Option<GameTuple> = sqlx::query_as(&q).bind(&id).fetch_optional(&ctx.db).await?;
@@ -450,7 +510,7 @@ async fn game(State(ctx): Shared, Path(id): Path<String>) -> WebResult<Response>
             MoveRow { side: if sente { "b" } else { "w" }, usi, elapsed_ms, sfen }
         })
         .collect();
-    Ok(pages::finished_game(&row, ctx.league(&row.league), &initial_sfen, &moves).into_response())
+    Ok(pages::finished_game(lang, &row, ctx.league(&row.league), &initial_sfen, &moves).into_response())
 }
 
 async fn watch(lobby: &LobbyTx, id: &str) -> Option<(crate::game::LiveState, tokio::sync::broadcast::Receiver<LiveEvent>)> {
@@ -498,7 +558,8 @@ pub struct HeadToHead {
     pub void: u32,
 }
 
-async fn player(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Response> {
+async fn player(State(ctx): Shared, headers: HeaderMap, Path(name): Path<String>) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
     let q = format!("SELECT {GAME_COLS} FROM games WHERE sente = ?1 OR gote = ?1 ORDER BY started_at DESC");
     let games = rows(sqlx::query_as(&q).bind(&name).fetch_all(&ctx.db).await?);
     let ratings: Vec<(String, f64, i64)> = sqlx::query_as("SELECT league, rating, games FROM ratings WHERE player = ? ORDER BY league")
@@ -525,17 +586,19 @@ async fn player(State(ctx): Shared, Path(name): Path<String>) -> WebResult<Respo
     }
     let snap = snapshot(&ctx.lobby).await;
     let online = snap.players.iter().find(|p| p.0 == name).map(|p| p.1.clone());
-    Ok(pages::player(&name, online.as_deref(), &ratings, &h2h, &games).into_response())
+    Ok(pages::player(lang, &name, online.as_deref(), &ratings, &h2h, &games).into_response())
 }
 
 // ---------------------------------------------------------------- records and API
 
-async fn records_root(state: Shared) -> WebResult<Response> {
-    records(state, Path(String::new())).await
+async fn records_root(headers: HeaderMap, state: Shared) -> WebResult<Response> {
+    records(headers, state, Path(String::new())).await
 }
 
 /// The record tree: files as they are, directories as a plain listing.
-async fn records(State(ctx): Shared, Path(path): Path<String>) -> WebResult<Response> {
+async fn records(headers: HeaderMap, State(ctx): Shared, Path(path): Path<String>) -> WebResult<Response> {
+    let lang = i18n::Lang::from_headers(&headers);
+    let here = format!("/records/{path}");
     let rel = FsPath::new(&path);
     if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err(not_found("No such record."));
@@ -551,7 +614,7 @@ async fn records(State(ctx): Shared, Path(path): Path<String>) -> WebResult<Resp
         }
         entries.sort();
         let base = path.trim_end_matches('/');
-        return Ok(pages::listing(base, &entries).into_response());
+        return Ok(pages::listing(lang, &here, base, &entries).into_response());
     }
     let body = tokio::fs::read(&full).await.map_err(|_| not_found("No such record."))?;
     let kind = match full.extension().and_then(|e| e.to_str()) {
