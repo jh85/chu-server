@@ -5,6 +5,7 @@
 //! last.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use maud::{html, Markup, PreEscaped, DOCTYPE};
@@ -16,6 +17,7 @@ use crate::game::LiveState;
 use crate::lobby::LobbySnapshot;
 use crate::rating::PUBLISH_AFTER;
 use crate::league::{Kind, LeagueConfig, RuleSet};
+use crate::util::Utc;
 
 pub struct RoundLine {
     pub at: String,
@@ -71,8 +73,13 @@ pub fn error_page(code: StatusCode, msg: &str) -> Markup {
     })
 }
 
-/// `2026-11-07T18:00:00.002Z` → `2026-11-07 18:00`.
+/// `2026-11-07T18:00:00.002Z` → `2026-11-08 03:00`: the site records UTC
+/// but displays JST (UTC+9, no DST), the footer says so.
 pub fn when(iso: &str) -> String {
+    if let Some(t) = Utc::parse_iso(iso) {
+        let jst = Utc::from(t + Duration::from_secs(9 * 3600));
+        return format!("{:04}-{:02}-{:02} {:02}:{:02}", jst.year, jst.month, jst.day, jst.hour, jst.min);
+    }
     iso.get(..16).unwrap_or(iso).replace('T', " ")
 }
 
@@ -779,4 +786,16 @@ pub fn standings_page(lang: Lang, tables: &[(String, Vec<Standing>)]) -> Markup 
             div.scroll { (standings_table(table, lang)) }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::when;
+
+    #[test]
+    fn when_shows_jst() {
+        assert_eq!(when("2026-11-07T18:00:00.002Z"), "2026-11-08 03:00");
+        assert_eq!(when("2026-11-07T14:59:59.000Z"), "2026-11-07 23:59");
+        assert_eq!(when("not-a-time"), "not-a-time");
+    }
 }
