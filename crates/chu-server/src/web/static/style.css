@@ -11,6 +11,7 @@
   --hot: #f9e5a3;
   --board: #ecd8ab;
   --board-line: #a68b5b;
+  --piece-outline: rgba(62, 45, 18, 0.55);
   --promoted: #c62828;
   --sel: #bcd2f4;
   --hint-wash: #d2dff4;
@@ -25,7 +26,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #21201d; --surface: #2c2a26; --ink: #ede9e0; --ink2: #b9b3a6; --muted: #8d8880;
-  --line: #3c3833; --accent: #6ea3f5; --hot: #6b5a1e; --board: #4a3c22; --board-line: #8f7852; --promoted: #ff7a70;
+  --line: #3c3833; --accent: #6ea3f5; --hot: #6b5a1e; --board: #4a3c22; --board-line: #8f7852; --piece-outline: rgba(244, 236, 216, 0.45); --promoted: #ff7a70;
   --sel: #2c4a72; --hint-wash: #2e3d56; --hint-dot: #6ea3f5; --cur: #2c4470; --row-sente: #34322e; --row-hover: #3d3a35; --clock-run: #4f8f3a;
   --card-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
 }
@@ -135,11 +136,25 @@ details.table-view summary { cursor: pointer; color: var(--accent); }
   width: 86%; height: 86%; background: transparent; opacity: .8;
   border: 2px solid var(--hint-dot); box-sizing: border-box;
 }
-.pc { display: inline-block; font-size: clamp(9px, 2.9vw, 16px); line-height: 1; color: #1a1408; position: relative; z-index: 1; }
+.pc {
+  position: relative; z-index: 1; width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: clamp(9px, 2.9vw, 16px); line-height: 1; color: #1a1408;
+}
 :root[data-theme="dark"] .pc { color: #f4ecd8; }
+.pc-outline {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
+}
+.pc-outline polygon {
+  fill: none; stroke: var(--piece-outline); stroke-width: 1.15;
+  stroke-linejoin: round; vector-effect: non-scaling-stroke;
+}
+.pc.gote .pc-outline { transform: rotate(180deg); }
+.pc-label { position: relative; z-index: 1; display: inline-block; transform: translateY(3%); }
 .pc.kanji { font-size: clamp(11px, 3.6vw, 20px); font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; font-weight: 600; }
-.pc.kanji.gote { transform: rotate(180deg); }
-.pc:not(.kanji).gote { font-style: italic; opacity: .85; }
+.pc.kanji.gote .pc-label { transform: rotate(180deg) translateY(3%); }
+.pc:not(.kanji).gote .pc-label { font-style: italic; opacity: .85; transform: translateY(-3%); }
 .pc.promoted { color: var(--promoted); }
 
 .controls {

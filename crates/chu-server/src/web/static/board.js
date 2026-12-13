@@ -230,6 +230,18 @@
   // Selected square [row, col] or null; viewing only, cleared on navigation.
   let sel = null;
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function makePieceOutline() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "pc-outline");
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("aria-hidden", "true");
+    const poly = document.createElementNS(SVG_NS, "polygon");
+    poly.setAttribute("points", "50,6 82,16 89,93 11,93 18,16");
+    svg.appendChild(poly);
+    return svg;
+  }
+
   const board = el("board");
   function drawBoard() {
     const rows = parseBoard(positions[cur]);
@@ -261,9 +273,12 @@
         if (!p) return;
         const span = sq.appendChild(document.createElement("span"));
         span.className = "pc" + (p.gote ? " gote" : "") + (p.promoted ? " promoted" : "") + (kanji ? " kanji" : "");
-        const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
-        span.textContent = kanji ? (p.promoted ? PKANJI : KANJI)[p.code] || letter : letter;
         span.title = pieceName(p);
+        span.appendChild(makePieceOutline());
+        const glyph = span.appendChild(document.createElement("span"));
+        glyph.className = "pc-label";
+        const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
+        glyph.textContent = kanji ? (p.promoted ? PKANJI : KANJI)[p.code] || letter : letter;
       });
       label(isJa ? RANKS_JA[r] : String.fromCharCode(97 + r), "coord rank");
     });
