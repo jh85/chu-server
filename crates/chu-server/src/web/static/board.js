@@ -17,15 +17,15 @@
 
   // Lishogi letters (lowercase = gote); "+" marks a promoted piece.
   const NAME = {
-    p: "pawn", l: "lance", i: "go-between", a: "reverse chariot", m: "side mover", v: "vertical mover",
-    c: "copper general", s: "silver general", f: "ferocious leopard", t: "blind tiger", g: "gold general",
-    e: "drunk elephant", b: "bishop", r: "rook", h: "dragon horse", d: "dragon king", o: "kirin",
-    x: "phoenix", k: "king", n: "lion", q: "queen",
+    p: "Pawn", l: "Lance", i: "Go-Between", a: "Reverse Chariot", m: "Side Mover", v: "Vertical Mover",
+    c: "Copper General", s: "Silver General", f: "Ferocious Leopard", t: "Blind Tiger", g: "Gold General",
+    e: "Drunk Elephant", b: "Bishop", r: "Rook", h: "Dragon Horse", d: "Dragon King", o: "Kirin",
+    x: "Phoenix", k: "King", n: "Lion", q: "Queen",
   };
   const PNAME = {
-    p: "tokin", l: "white horse", i: "drunk elephant", a: "whale", m: "free boar", v: "flying ox",
-    c: "side mover", s: "vertical mover", f: "bishop", t: "flying stag", g: "rook", b: "dragon horse",
-    r: "dragon king", h: "horned falcon", d: "soaring eagle", o: "lion", x: "queen", e: "prince",
+    p: "Tokin (Gold)", l: "White Horse", i: "Drunk Elephant", a: "Whale", m: "Free Boar", v: "Flying Ox",
+    c: "Side Mover", s: "Vertical Mover", f: "Bishop", t: "Flying Stag", g: "Rook", b: "Dragon Horse",
+    r: "Dragon King", h: "Horned Falcon", d: "Soaring Eagle", o: "Lion", x: "Queen", e: "Crown Prince",
   };
   const KANJI = {
     p: "歩", l: "香", i: "仲", a: "反", m: "横", v: "竪", c: "銅", s: "銀", f: "豹", t: "虎", g: "金",
@@ -242,26 +242,44 @@
   }
 
   const AMBIGUOUS_PROMO = new Set(["i", "c", "s", "f", "g", "b", "r", "o", "x"]);
-  function pieceName(p) {
+  function pieceShortName(p) {
     const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
     if (isJa) {
       const base = (p.promoted ? PNAME_JA : NAME_JA)[p.code] || letter;
       const note = (p.promoted && AMBIGUOUS_PROMO.has(p.code)) ? `（成${NAME_JA[p.code]}）` : "";
-      return (p.gote ? "後手 " : "先手 ") + base + note;
+      return base + note;
     }
     const base = (p.promoted ? PNAME : NAME)[p.code] || letter;
     const note = (p.promoted && AMBIGUOUS_PROMO.has(p.code)) ? ` (promoted ${NAME[p.code]})` : "";
-    return (p.gote ? "gote " : "sente ") + base + note;
+    return base + note;
+  }
+
+  function pieceName(p) {
+    if (isJa) return (p.gote ? "後手 " : "先手 ") + pieceShortName(p);
+    return (p.gote ? "Gote " : "Sente ") + pieceShortName(p);
   }
 
   function updateSelInfo() {
     const info = document.getElementById("sel-info");
     if (!info) return;
-    if (!sel) { info.textContent = ""; return; }
+    if (!sel) {
+      if (renderer.updateSelection) renderer.updateSelection(null, 0);
+      else info.textContent = "";
+      return;
+    }
     const rows = parseBoard(positions[cur]);
     const p = (rows[sel[0]] || [])[sel[1]];
-    if (!p) { sel = null; info.textContent = ""; return; }
+    if (!p) {
+      sel = null;
+      if (renderer.updateSelection) renderer.updateSelection(null, 0);
+      else info.textContent = "";
+      return;
+    }
     const n = genHints(rows, sel[0], sel[1]).length;
+    if (renderer.updateSelection) {
+      renderer.updateSelection(p, n);
+      return;
+    }
     if (isJa) {
       info.textContent = `${pieceName(p)} · 移動候補 ${n}`;
     } else {
@@ -399,7 +417,15 @@
       if (isJa) {
         const ja = formatJaMove(m.side, m.usi, positions[k], prevDest);
         prevDest = ja.dest;
-        textSpan.textContent = ja.text;
+        const lead = ja.text.slice(0, 1);
+        if (lead === "▲" || lead === "△") {
+          const mark = textSpan.appendChild(document.createElement("span"));
+          mark.className = "mark ja-mark";
+          mark.textContent = lead;
+          textSpan.appendChild(document.createTextNode(ja.text.slice(1)));
+        } else {
+          textSpan.textContent = ja.text;
+        }
       } else {
         const mark = textSpan.appendChild(document.createElement("span"));
         mark.className = "mark";
@@ -466,7 +492,7 @@
       isJa,
       boardEl: board,
       helpers: {
-        parseBoard, squares, genHints, pieceName, analyzeMove,
+        parseBoard, squares, genHints, pieceName, pieceShortName, analyzeMove,
         KANJI, PKANJI, NAME, PNAME, NAME_JA, PNAME_JA, RANKS_JA,
       },
       getState: () => ({ positions, moves, cur, follow, sel, kanji }),

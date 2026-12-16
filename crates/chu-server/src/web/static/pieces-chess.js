@@ -85,12 +85,16 @@
   // silhouette bold, crisp, and legible even at 28px on a phone screen.
   const ICONS = {
     // ---- Family 1: Exact Chess Counterparts ------------------------------
-    // King: Classic Staunton King with bold cross finial
+    // King: Traditional wide imperial Staunton King with bold cross finial
     k(g, s) {
-      g.appendChild(s.P("path", { d: "M46,8 H54 V17 H63 V24 H54 V31 H46 V24 H37 V17 H46 Z" }));
-      g.appendChild(s.P("path", { d: "M30,35 C30,28 42,27 50,33 C58,27 70,28 70,35 C70,48 63,58 61,68 H39 C37,58 30,48 30,35 Z" }));
-      g.appendChild(s.P("path", { d: "M25,75 C25,69 32,68 50,68 C68,68 75,69 75,75 L79,86 C79,90 73,92 50,92 C27,92 21,90 21,86 Z" }));
-      g.appendChild(s.D("path", { d: "M50,33 V66 M33,76 H67 M28,85 H72" }));
+      // Compact, sturdy cross finial
+      g.appendChild(s.P("path", { d: "M46,8 H54 V15 H62 V22 H54 V28 H46 V22 H38 V15 H46 Z" }));
+      // Broad, regal crown lobes sweeping out to x=16..84
+      g.appendChild(s.P("path", { d: "M50,33 C42,24 16,25 16,42 C16,55 25,62 29,69 H71 C75,62 84,55 84,42 C84,25 58,24 50,33 Z" }));
+      // Broad stately pedestal base
+      g.appendChild(s.P("path", { d: "M22,76 C22,70 31,69 50,69 C69,69 78,70 78,76 L82,86 C82,90 74,92 50,92 C26,92 18,90 18,86 Z" }));
+      // Crisp crown ribs & base collar bands
+      g.appendChild(s.D("path", { d: "M50,33 V67 M29,60 Q50,55 71,60 M28,77 H72 M24,85 H76" }));
     },
 
     // Crown Prince (+e): Distinct royal coronet (3 regal peaks + orb finial)

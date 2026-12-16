@@ -1169,6 +1169,9 @@
   }
 
   function updatePieceStyleUI() {
+    const layout = document.querySelector(".game-layout.viewer-b");
+    if (layout) layout.classList.toggle("piece-style-chess", pieceStyle === "chess");
+
     document.querySelectorAll("#piece-style [data-piece-style]").forEach((btn) => {
       const style = btn.getAttribute("data-piece-style");
       btn.setAttribute("aria-pressed", style === pieceStyle ? "true" : "false");
@@ -1256,6 +1259,43 @@
         return true;
       }
       return false;
+    },
+
+    updateSelection(p, moveCount) {
+      const info = document.getElementById("sel-info");
+      if (!info) return;
+      if (!p) {
+        info.classList.remove("active");
+        info.replaceChildren();
+        return;
+      }
+      info.classList.add("active");
+      const preview = document.createElement("span");
+      preview.className = "sel-preview";
+      preview.appendChild(makePiece(p, false, ctx.helpers));
+
+      const side = document.createElement("span");
+      side.className = "sel-side";
+      if (pieceStyle === "chess") {
+        const dot = document.createElement("span");
+        dot.className = "sel-dot " + (p.gote ? "gote" : "sente");
+        side.appendChild(dot);
+      }
+      side.appendChild(document.createTextNode(
+        ctx.isJa ? (p.gote ? "後手" : "先手") : (p.gote ? "Gote" : "Sente")
+      ));
+
+      const name = document.createElement("strong");
+      name.className = "sel-name";
+      name.textContent = ctx.helpers.pieceShortName ? ctx.helpers.pieceShortName(p) : ctx.helpers.pieceName(p);
+
+      const moves = document.createElement("span");
+      moves.className = "sel-moves";
+      moves.textContent = ctx.isJa
+        ? `移動候補 ${moveCount}`
+        : `${moveCount} move${moveCount === 1 ? "" : "s"}`;
+
+      info.replaceChildren(preview, side, name, moves);
     },
 
     render(transition) {
