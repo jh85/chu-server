@@ -477,34 +477,8 @@ async fn set_lang(Path(which): Path<String>, Query(q): Query<LangQuery>) -> Resp
     (StatusCode::SEE_OTHER, head, "").into_response()
 }
 
-/// Which game viewer implementation to serve.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
-pub enum Viewer {
-    #[default]
-    A,
-    B,
-}
-
-impl Viewer {
-    pub fn from_query(v: Option<&str>) -> Viewer {
-        if v.is_some_and(|s| s.eq_ignore_ascii_case("b")) {
-            Viewer::B
-        } else {
-            Viewer::A
-        }
-    }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Viewer::A => "a",
-            Viewer::B => "b",
-        }
-    }
-}
-
 #[derive(Deserialize, Default)]
 struct GameQuery {
-    viewer: Option<String>,
     ply: Option<usize>,
 }
 
@@ -524,9 +498,8 @@ async fn game(
     Query(q): Query<GameQuery>,
 ) -> WebResult<Response> {
     let lang = i18n::Lang::from_headers(&headers);
-    let viewer = Viewer::from_query(q.viewer.as_deref());
     if let Some((state, _)) = watch(&ctx.lobby, &id).await {
-        return Ok(pages::live_game(lang, viewer, q.ply, &state, ctx.league(&state.league)).into_response());
+        return Ok(pages::live_game(lang, q.ply, &state, ctx.league(&state.league)).into_response());
     }
     let q_sql = format!("SELECT {GAME_COLS} FROM games WHERE id = ?");
     let row: Option<GameTuple> = sqlx::query_as(&q_sql).bind(&id).fetch_optional(&ctx.db).await?;
@@ -547,7 +520,7 @@ async fn game(
             MoveRow { side: if sente { "b" } else { "w" }, usi, elapsed_ms, sfen }
         })
         .collect();
-    Ok(pages::finished_game(lang, viewer, q.ply, &row, ctx.league(&row.league), &initial_sfen, &moves).into_response())
+    Ok(pages::finished_game(lang, q.ply, &row, ctx.league(&row.league), &initial_sfen, &moves).into_response())
 }
 
 async fn watch(lobby: &LobbyTx, id: &str) -> Option<(crate::game::LiveState, tokio::sync::broadcast::Receiver<LiveEvent>)> {

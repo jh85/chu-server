@@ -1,14 +1,11 @@
-// The game page: shared 12x12 SFEN/USI game engine, move list, clocks, live
-// SSE stream (/game/<id>/events), and the default Viewer A board renderer.
-// Viewer B registers window.ChuViewerRenderer before this script runs to
-// customize board/piece rendering, animations, sound effects, flip, and replay
-// without duplicating any game logic or adding overhead to Viewer A.
+// The game page: 12x12 SFEN/USI game engine, move list, clocks, and live
+// SSE stream (/game/<id>/events). Delegates board/piece rendering, animations,
+// sound effects, flip, and auto-replay to window.ChuViewerRenderer (viewer-b.js).
 (() => {
   "use strict";
   const el = (id) => document.getElementById(id);
   const data = JSON.parse(el("game-data").textContent);
   const isJa = (data.lang || document.documentElement.lang || "en") === "ja";
-  const isViewerB = data.viewer === "b";
 
   const RANKS_JA = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
   const CLOCK_USED = isJa ? "消費時間" : "Used";
@@ -287,9 +284,6 @@
     }
   }
 
-  let kanji = true;
-  try { kanji = localStorage.getItem("chu-pieces") !== "letters"; } catch (_) { /* storage blocked */ }
-
   // The game: positions[0] is the start, positions[k] after move k.
   let positions = [];
   let moves = [];
@@ -299,81 +293,11 @@
   let sel = null;
 
   const board = el("board");
-
-  // ---- Default Viewer A renderer ----------------------------------------
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  function makePieceOutline() {
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("class", "pc-outline");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("aria-hidden", "true");
-    const poly = document.createElementNS(SVG_NS, "polygon");
-    poly.setAttribute("points", "50,6 82,16 89,93 11,93 18,16");
-    svg.appendChild(poly);
-    return svg;
-  }
-
-  const viewerARenderer = {
-    render() {
-      const rows = parseBoard(positions[cur]);
-      const hot = new Set(cur > 0 ? squares(moves[cur - 1].usi).map(([r, c]) => r * 12 + c) : []);
-      let hints = new Map();
-      if (sel) {
-        const p = (rows[sel[0]] || [])[sel[1]];
-        if (!p) sel = null;
-        else hints = new Map(genHints(rows, sel[0], sel[1]).map(([r, c]) => [r * 12 + c, !!rows[r][c]]));
-      }
-      const grid = document.createElement("div");
-      grid.className = "grid";
-      const label = (text, cls) => {
-        const d = grid.appendChild(document.createElement("div"));
-        d.className = cls;
-        d.textContent = text;
-      };
-      for (let f = 12; f >= 1; f--) label(f, "coord");
-      label("", "coord");
-      rows.forEach((cells, r) => {
-        cells.forEach((p, c) => {
-          const k = r * 12 + c;
-          const sq = grid.appendChild(document.createElement("div"));
-          sq.className = "sq"
-            + (hot.has(k) ? " hot" : "")
-            + (sel && sel[0] === r && sel[1] === c ? " sel" : "")
-            + (hints.has(k) ? " hint" + (hints.get(k) ? " capture" : "") : "");
-          sq.addEventListener("click", () => onSquare(r, c));
-          if (!p) return;
-          const span = sq.appendChild(document.createElement("span"));
-          span.className = "pc" + (p.gote ? " gote" : "") + (p.promoted ? " promoted" : "") + (kanji ? " kanji" : "");
-          span.title = pieceName(p);
-          span.appendChild(makePieceOutline());
-          const glyph = span.appendChild(document.createElement("span"));
-          glyph.className = "pc-label";
-          const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
-          glyph.textContent = kanji ? (p.promoted ? PKANJI : KANJI)[p.code] || letter : letter;
-        });
-        label(isJa ? RANKS_JA[r] : String.fromCharCode(97 + r), "coord rank");
-      });
-      board.replaceChildren(grid);
-    },
-  };
-
-  const renderer = (isViewerB && window.ChuViewerRenderer) ? window.ChuViewerRenderer : viewerARenderer;
+  const renderer = window.ChuViewerRenderer || { render() {} };
 
   function syncLinks() {
-    const sw = el("viewer-switch");
-    if (sw && data.game_id) {
-      const targetViewer = isViewerB ? "a" : "b";
-      const base = `/game/${encodeURIComponent(data.game_id)}`;
-      if (targetViewer === "b") {
-        sw.href = `${base}?viewer=b&ply=${cur}`;
-      } else {
-        sw.href = `${base}?ply=${cur}`;
-      }
-    }
     if (data.game_id) {
-      const path = isViewerB
-        ? `/game/${data.game_id}?viewer=b&ply=${cur}`
-        : `/game/${data.game_id}?ply=${cur}`;
+      const path = `/game/${data.game_id}?ply=${cur}`;
       const enc = encodeURIComponent(path).replace(/%2F/g, "/");
       document.querySelectorAll("header nav.lang a").forEach((a) => {
         const m = a.getAttribute("href") && a.getAttribute("href").match(/^(\/lang\/(?:ja|en))\?/);
@@ -495,7 +419,7 @@
         parseBoard, squares, genHints, pieceName, pieceShortName, analyzeMove,
         KANJI, PKANJI, NAME, PNAME, NAME_JA, PNAME_JA, RANKS_JA,
       },
-      getState: () => ({ positions, moves, cur, follow, sel, kanji }),
+      getState: () => ({ positions, moves, cur, follow, sel }),
       actions: {
         go,
         onSquare,
@@ -538,14 +462,6 @@
       e.preventDefault();
     }
   });
-  const piecesBtn = el("pieces");
-  if (piecesBtn) {
-    piecesBtn.addEventListener("click", () => {
-      kanji = !kanji;
-      try { localStorage.setItem("chu-pieces", kanji ? "kanji" : "letters"); } catch (_) { /* storage blocked */ }
-      drawBoard({ type: "instant", source: "pieces" });
-    });
-  }
 
   // ---- clocks
   const clockEl = { b: el("clock-b"), w: el("clock-w") };

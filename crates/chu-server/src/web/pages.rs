@@ -12,7 +12,7 @@ use maud::{html, Markup, PreEscaped, DOCTYPE};
 
 use super::i18n::{self, Lang};
 use super::news;
-use super::{GameRow, HeadToHead, LeagueInfo, LiveRow, MoveRow, Standing, Viewer};
+use super::{GameRow, HeadToHead, LeagueInfo, LiveRow, MoveRow, Standing};
 use crate::game::LiveState;
 use crate::lobby::LobbySnapshot;
 use crate::rating::PUBLISH_AFTER;
@@ -172,41 +172,6 @@ fn game_link(id: &str, text: &str) -> Markup {
     html! { a href=(format!("/game/{id}")) { (text) } }
 }
 
-fn view_links(id: &str, lang: Lang) -> Markup {
-    let t = lang.strings();
-    html! {
-        span.view-links {
-            a href=(format!("/game/{id}")) { (t.view_a) }
-            " "
-            a href=(format!("/game/{id}?viewer=b")) { (t.view_b) }
-        }
-    }
-}
-
-fn game_url(id: &str, viewer: Viewer, ply: Option<usize>) -> String {
-    match (viewer, ply) {
-        (Viewer::A, None) => format!("/game/{id}"),
-        (Viewer::A, Some(p)) => format!("/game/{id}?ply={p}"),
-        (Viewer::B, None) => format!("/game/{id}?viewer=b"),
-        (Viewer::B, Some(p)) => format!("/game/{id}?viewer=b&ply={p}"),
-    }
-}
-
-fn viewer_switcher(id: &str, viewer: Viewer, ply: Option<usize>, lang: Lang) -> Markup {
-    let t = lang.strings();
-    html! {
-        span.viewer-switch {
-            @if viewer == Viewer::A {
-                span.vs-on { (t.viewer_a) }
-                a #viewer-switch href=(game_url(id, Viewer::B, ply)) { (t.viewer_b) }
-            } @else {
-                a #viewer-switch href=(game_url(id, Viewer::A, ply)) { (t.viewer_a) }
-                span.vs-on { (t.viewer_b) }
-            }
-        }
-    }
-}
-
 /// JSON inside `<script type="application/json">`.
 fn json_script(id: &str, v: &serde_json::Value) -> Markup {
     let s = v.to_string().replace("</", "<\\/");
@@ -231,7 +196,7 @@ fn results_table(games: &[GameRow], show_league: bool, lang: Lang) -> Markup {
                             td { (game_link(&g.id, score(g.result.as_deref(), lang))) " " span.muted.wide { (g.reason.as_deref().map(|r| reason_text(r, lang)).unwrap_or_default()) } }
                             td { (player_link(&g.gote)) }
                             td.num.wide { (g.ply_count) }
-                            td.wide { (view_links(&g.id, lang)) }
+                            td.wide { (game_link(&g.id, t.view)) }
                         }
                     }
                 }
@@ -258,11 +223,7 @@ fn live_table(rows: &[LiveRow], show_league: bool, lang: Lang) -> Markup {
                             td { (player_link(&g.gote)) }
                             td.num { (g.plies) }
                             td.wide { @if g.sente_to_move { "☗ " (g.sente) } @else { "☖ " (g.gote) } }
-                            td {
-                                (game_link(&g.id, t.watch))
-                                " "
-                                a.viewer-b-badge href=(format!("/game/{}?viewer=b", g.id)) title=(t.watch_b_title) { (t.watch_b) }
-                            }
+                            td { (game_link(&g.id, t.watch)) }
                         }
                     }
                 }
@@ -759,13 +720,12 @@ fn render_moves<'a>(
     out
 }
 
-/// The board, clocks, controls and move list; filled in by board.js (and viewer-b.js for Viewer B).
-fn board_block(sente: &str, gote: &str, clocks: [&str; 2], moves: &[RenderedMove], viewer: Viewer, lang: Lang) -> Markup {
+/// The board, clocks, controls and move list; filled in by board.js and viewer-b.js.
+fn board_block(sente: &str, gote: &str, clocks: [&str; 2], moves: &[RenderedMove], lang: Lang) -> Markup {
     let t = lang.strings();
     let is_ja = lang == Lang::Ja;
-    let is_b = viewer == Viewer::B;
     html! {
-        div.game-layout.viewer-b[is_b] {
+        div.game-layout.viewer-b {
             div.board-col {
                 div.player-card.gote {
                     span.avatar { "☖" }
@@ -784,35 +744,29 @@ fn board_block(sente: &str, gote: &str, clocks: [&str; 2], moves: &[RenderedMove
                     span #ply.muted {}
                     button type="button" data-step="fwd" title=(t.t_fwd) { "▶" }
                     button type="button" data-step="last" title=(t.t_last) { "⏭" }
-                    @if is_b {
-                        span.ctrl-sep {}
-                        button type="button" #btn-play title=(t.t_play) aria-pressed="false" {}
-                        select #speed-select.ctrl-select title=(t.t_speed) aria-label=(t.t_speed) {
-                            option value="1200" { "0.5×" }
-                            option value="700" selected { "1×" }
-                            option value="380" { "2×" }
-                            option value="190" { "4×" }
-                        }
-                        span.ctrl-sep {}
-                        button type="button" #btn-flip title=(t.t_flip) aria-pressed="false" {}
-                        button type="button" #btn-sound title=(t.t_sound) aria-pressed="true" {}
-                        button type="button" #btn-anim title=(t.t_anim) aria-pressed="true" { (t.anim_label) }
-                        span #piece-style.piece-style role="group" aria-label=(t.t_pieces) {
-                            button type="button" data-piece-style="kanji" title=(t.t_style_kanji) aria-pressed="true" { "漢" }
-                            button type="button" data-piece-style="chess" title=(t.t_style_chess) aria-pressed="false" {}
-                            button type="button" data-piece-style="letters" title=(t.t_style_letters) aria-pressed="false" { "A" }
-                        }
-                    } @else {
-                        button type="button" #pieces title=(t.t_pieces) { "漢/A" }
+                    span.ctrl-sep {}
+                    button type="button" #btn-play title=(t.t_play) aria-pressed="false" {}
+                    select #speed-select.ctrl-select title=(t.t_speed) aria-label=(t.t_speed) {
+                        option value="1200" { "0.5×" }
+                        option value="700" selected { "1×" }
+                        option value="380" { "2×" }
+                        option value="190" { "4×" }
+                    }
+                    span.ctrl-sep {}
+                    button type="button" #btn-flip title=(t.t_flip) aria-pressed="false" {}
+                    button type="button" #btn-sound title=(t.t_sound) aria-pressed="true" {}
+                    button type="button" #btn-anim title=(t.t_anim) aria-pressed="true" { (t.anim_label) }
+                    span #piece-style.piece-style role="group" aria-label=(t.t_pieces) {
+                        button type="button" data-piece-style="kanji" title=(t.t_style_kanji) aria-pressed="true" { "漢" }
+                        button type="button" data-piece-style="chess" title=(t.t_style_chess) aria-pressed="false" {}
+                        button type="button" data-piece-style="letters" title=(t.t_style_letters) aria-pressed="false" { "A" }
                     }
                     span #sel-info.muted {}
                 }
                 p.hint-legend.muted.small { (t.hint_legend) }
-                @if is_b {
-                    details #piece-guide.piece-guide hidden {
-                        summary { (t.piece_guide) }
-                        div #piece-guide-body.piece-guide-body {}
-                    }
+                details #piece-guide.piece-guide hidden {
+                    summary { (t.piece_guide) }
+                    div #piece-guide-body.piece-guide-body {}
                 }
             }
             aside.panel-col {
@@ -838,19 +792,11 @@ fn board_block(sente: &str, gote: &str, clocks: [&str; 2], moves: &[RenderedMove
     }
 }
 
-pub fn live_game(
-    lang: Lang,
-    viewer: Viewer,
-    initial_ply: Option<usize>,
-    st: &LiveState,
-    cfg: Option<&LeagueConfig>,
-) -> Markup {
+pub fn live_game(lang: Lang, initial_ply: Option<usize>, st: &LiveState, cfg: Option<&LeagueConfig>) -> Markup {
     let t = lang.strings();
-    let is_b = viewer == Viewer::B;
     let data = serde_json::json!({
         "live": true,
         "lang": lang.code(),
-        "viewer": viewer.code(),
         "game_id": st.id,
         "initial_ply": initial_ply,
         "events": format!("/game/{}/events", st.id),
@@ -873,34 +819,23 @@ pub fn live_game(
     };
     let clock_b = live_clock(0, "b");
     let clock_w = live_clock(1, "w");
-    let extra_head = if is_b {
-        html! { link rel="stylesheet" href="/static/viewer-b.css"; }
-    } else {
-        html! {}
-    };
-    let page_path = game_url(&st.id, viewer, None);
-    layout_with_head(&format!("{} {} {}", st.sente, t.vs, st.gote), lang, &page_path, extra_head, html! {
-        div.game-head {
-            h1 { (st.sente) " " (t.vs) " " (st.gote) }
-            (viewer_switcher(&st.id, viewer, initial_ply, lang))
-        }
+    let extra_head = html! { link rel="stylesheet" href="/static/viewer-b.css"; };
+    layout_with_head(&format!("{} {} {}", st.sente, t.vs, st.gote), lang, &format!("/game/{}", st.id), extra_head, html! {
+        h1 { (st.sente) " " (t.vs) " " (st.gote) }
         p.meta {
             a href=(format!("/league/{}", st.league)) { (st.league) } " · " (time_control(cfg, lang)) " · "
             span #status.live { @if st.started { "live" } @else { "starting" } }
         }
-        (board_block(&st.sente, &st.gote, [&clock_b, &clock_w], &moves, viewer, lang))
+        (board_block(&st.sente, &st.gote, [&clock_b, &clock_w], &moves, lang))
         (json_script("game-data", &data))
-        @if is_b {
-            script src="/static/pieces-chess.js" defer {}
-            script src="/static/viewer-b.js" defer {}
-        }
+        script src="/static/pieces-chess.js" defer {}
+        script src="/static/viewer-b.js" defer {}
         script src="/static/board.js" defer {}
     })
 }
 
 pub fn finished_game(
     lang: Lang,
-    viewer: Viewer,
     initial_ply: Option<usize>,
     g: &GameRow,
     cfg: Option<&LeagueConfig>,
@@ -908,14 +843,12 @@ pub fn finished_game(
     moves: &[MoveRow],
 ) -> Markup {
     let t = lang.strings();
-    let is_b = viewer == Viewer::B;
     let used = |side: &str| moves.iter().filter(|m| m.side == side).map(|m| m.elapsed_ms).sum::<i64>();
     let used_b = used("b");
     let used_w = used("w");
     let data = serde_json::json!({
         "live": false,
         "lang": lang.code(),
-        "viewer": viewer.code(),
         "game_id": g.id,
         "initial_ply": initial_ply,
         "initial_sfen": initial_sfen,
@@ -929,17 +862,9 @@ pub fn finished_game(
     let clock_b = format!("{} {}", t.clock_used, fmt_clock_ms(used_b));
     let clock_w = format!("{} {}", t.clock_used, fmt_clock_ms(used_w));
     let dir = g.record_dir();
-    let extra_head = if is_b {
-        html! { link rel="stylesheet" href="/static/viewer-b.css"; }
-    } else {
-        html! {}
-    };
-    let page_path = game_url(&g.id, viewer, None);
-    layout_with_head(&format!("{} {} {}", g.sente, t.vs, g.gote), lang, &page_path, extra_head, html! {
-        div.game-head {
-            h1 { (g.sente) " " (t.vs) " " (g.gote) }
-            (viewer_switcher(&g.id, viewer, initial_ply, lang))
-        }
+    let extra_head = html! { link rel="stylesheet" href="/static/viewer-b.css"; };
+    layout_with_head(&format!("{} {} {}", g.sente, t.vs, g.gote), lang, &format!("/game/{}", g.id), extra_head, html! {
+        h1 { (g.sente) " " (t.vs) " " (g.gote) }
         p.meta {
             a href=(format!("/league/{}", g.league)) { (g.league) } " · " (time_control(cfg, lang)) " · "
             span #status {
@@ -959,7 +884,7 @@ pub fn finished_game(
                 }
             }
         }
-        (board_block(&g.sente, &g.gote, [&clock_b, &clock_w], &list, viewer, lang))
+        (board_block(&g.sente, &g.gote, [&clock_b, &clock_w], &list, lang))
         @if g.ended_at.is_some() {
             h2 { (t.record_h) }
             p.downloads {
@@ -969,10 +894,8 @@ pub fn finished_game(
             }
         }
         (json_script("game-data", &data))
-        @if is_b {
-            script src="/static/pieces-chess.js" defer {}
-            script src="/static/viewer-b.js" defer {}
-        }
+        script src="/static/pieces-chess.js" defer {}
+        script src="/static/viewer-b.js" defer {}
         script src="/static/board.js" defer {}
     })
 }
@@ -1035,7 +958,7 @@ pub fn player(
                     td { (player_link(if sente { &g.gote } else { &g.sente })) }
                     td { (game_link(&g.id, i18n::result_word(lang, mine))) " " span.muted.wide { (g.reason.as_deref().map(|r| reason_text(r, lang)).unwrap_or_default()) } }
                     td.num.wide { (g.ply_count) }
-                    td.wide { @if g.ended_at.is_some() { (view_links(&g.id, lang)) } }
+                    td.wide { @if g.ended_at.is_some() { (game_link(&g.id, t.view)) } }
                 }
             } }
         } }

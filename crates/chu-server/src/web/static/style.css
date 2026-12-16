@@ -114,49 +114,6 @@ details.table-view summary { cursor: pointer; color: var(--accent); }
 .player-card .clock.running { background: var(--clock-run); color: #fff; border-color: var(--clock-run); }
 .mark { margin-right: 2px; }
 
-.board { border-radius: 10px; overflow: hidden; box-shadow: var(--card-shadow); border: 1px solid var(--board-line); }
-.board .grid {
-  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)) 22px;
-  background: var(--board-line); gap: 1px;
-}
-.board .coord { background: var(--surface); color: var(--muted); font-size: 10px; text-align: center; line-height: 14px; white-space: nowrap; }
-.board .coord.rank { display: flex; align-items: center; justify-content: center; }
-.board .sq {
-  background: var(--board); aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
-  overflow: hidden; position: relative; cursor: pointer;
-}
-.board .sq.hot { background: var(--hot); }
-.board .sq.hint { background: var(--hint-wash); }
-.board .sq.sel { background: var(--sel); box-shadow: inset 0 0 0 2px var(--accent); }
-.board .sq.hint::after {
-  content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: 26%; height: 26%; border-radius: 50%; background: var(--hint-dot); opacity: .55; pointer-events: none;
-}
-.board .sq.hint.capture::after {
-  width: 86%; height: 86%; background: transparent; opacity: .8;
-  border: 2px solid var(--hint-dot); box-sizing: border-box;
-}
-.pc {
-  position: relative; z-index: 1; width: 100%; height: 100%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: clamp(9px, 2.9vw, 16px); line-height: 1; color: #1a1408;
-}
-:root[data-theme="dark"] .pc { color: #f4ecd8; }
-.pc-outline {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none;
-}
-.pc-outline polygon {
-  fill: none; stroke: var(--piece-outline); stroke-width: 1.15;
-  stroke-linejoin: round; vector-effect: non-scaling-stroke;
-}
-.pc.gote .pc-outline { transform: rotate(180deg); }
-.pc-label { position: relative; z-index: 1; display: inline-block; transform: translateY(3%); }
-.pc.kanji { font-size: clamp(11px, 3.6vw, 20px); font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; font-weight: 600; }
-.pc.kanji.gote .pc-label { transform: rotate(180deg) translateY(3%); }
-.pc:not(.kanji).gote .pc-label { font-style: italic; opacity: .85; transform: translateY(-3%); }
-.pc.promoted { color: var(--promoted); }
-
 .controls {
   display: flex; gap: 6px; align-items: center; padding: 8px 10px; flex-wrap: wrap;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--card-shadow);
@@ -167,7 +124,6 @@ details.table-view summary { cursor: pointer; color: var(--accent); }
 }
 .controls button:hover { border-color: var(--accent); }
 #ply { min-width: 70px; text-align: center; font-variant-numeric: tabular-nums; }
-#pieces { margin-left: auto; font-size: 14px; }
 #sel-info { width: 100%; min-height: 1.2em; text-align: center; font-size: 13px; }
 #status.live { color: #fff; background: #c62828; border-radius: 4px; padding: 0 6px; }
 .hint-legend { margin: 0; }
@@ -228,29 +184,3 @@ article.news-full { margin: 0 0 20px; }
 article.news-full h2 { margin: 0 0 2px; }
 table.mini { font-size: 13px; }
 h3 { font-size: 15px; margin: 12px 0 4px; }
-
-/* dual viewer links and switcher */
-.view-links { display: inline-flex; gap: 8px; white-space: nowrap; }
-.viewer-b-badge {
-  display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 12px; font-weight: 600;
-  border: 1px solid var(--line); background: var(--page); color: var(--accent);
-}
-.viewer-b-badge:hover { border-color: var(--accent); text-decoration: none; }
-.game-head {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
-  gap: 8px 16px; margin-top: 16px;
-}
-.game-head h1 { margin: 0 0 4px; }
-.viewer-switch {
-  display: inline-flex; align-items: center; padding: 2px; border-radius: 8px;
-  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(60, 50, 30, .06);
-  font-size: 13px; white-space: nowrap;
-}
-.viewer-switch a, .viewer-switch .vs-on {
-  padding: 3px 10px; border-radius: 6px; line-height: 1.35;
-}
-.viewer-switch .vs-on {
-  background: var(--accent); color: #fff; font-weight: 600;
-}
-.viewer-switch a { color: var(--ink2); text-decoration: none; }
-.viewer-switch a:hover { color: var(--ink); background: var(--row-hover); }

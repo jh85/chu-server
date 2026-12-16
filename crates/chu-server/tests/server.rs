@@ -678,7 +678,7 @@ async fn web_language_default_and_switcher() {
 }
 
 #[tokio::test]
-async fn dual_viewers_a_and_b_routes_and_links() {
+async fn game_viewer_routes_assets_and_links() {
     let ts = server("viewers").await;
     let (mut a, mut b) = started(&ts).await;
     let snap = {
@@ -688,15 +688,16 @@ async fn dual_viewers_a_and_b_routes_and_links() {
     };
     let id = snap[0].strip_prefix("##[LIST] ").unwrap().to_owned();
 
-    // Live game supports both Viewer A and Viewer B.
-    let (st_a, _, live_a) = http_get(&ts, &format!("/game/{id}")).await;
-    assert_eq!(st_a, 200);
-    assert!(live_a.contains("\"viewer\":\"a\"") && !live_a.contains("/static/viewer-b.js"), "{live_a}");
-    assert!(live_a.contains(&format!("/game/{id}?viewer=b")), "{live_a}");
-
-    let (st_b, _, live_b) = http_get(&ts, &format!("/game/{id}?viewer=b")).await;
-    assert_eq!(st_b, 200);
-    assert!(live_b.contains("\"viewer\":\"b\"") && live_b.contains("/static/viewer-b.js") && live_b.contains("/static/viewer-b.css"), "{live_b}");
+    // Live game serves the wooden/chess viewer directly at /game/{id}.
+    let (st, _, live_page) = http_get(&ts, &format!("/game/{id}")).await;
+    assert_eq!(st, 200);
+    assert!(
+        live_page.contains("/static/viewer-b.js")
+            && live_page.contains("/static/pieces-chess.js")
+            && live_page.contains("/static/viewer-b.css")
+            && !live_page.contains("id=\"viewer-switch\""),
+        "{live_page}"
+    );
 
     // Play a move and finish the game.
     a.send("+8i8h").await;
@@ -706,27 +707,33 @@ async fn dual_viewers_a_and_b_routes_and_links() {
     b.until("#LOSE").await;
     store::sync(&ts.server.store).await;
 
-    // Listings show View A / View B in English and 見るA / 見るB in Japanese.
+    // Listings show a single consolidated View / 見る link pointing to /game/{id}.
+    let view_en = format!(r#"<a href="/game/{id}">view</a>"#);
+    let view_ja = format!(r#"<a href="/game/{id}">見る</a>"#);
     for path in ["/", "/results", "/league/rapid", "/player/alice"] {
         let (st_en, _, body_en) = http_get(&ts, path).await;
         assert_eq!(st_en, 200, "{path}");
-        assert!(body_en.contains("View A") && body_en.contains("View B"), "{path}: {body_en}");
+        assert!(body_en.contains(&view_en) && !body_en.contains("View A") && !body_en.contains("View B"), "{path}: {body_en}");
         let (st_ja, _, body_ja) = http_raw(&ts, path, "").await;
         assert_eq!(st_ja, 200, "{path} ja");
-        assert!(body_ja.contains("見るA") && body_ja.contains("見るB"), "{path} ja: {body_ja}");
+        assert!(body_ja.contains(&view_ja) && !body_ja.contains("見るA") && !body_ja.contains("見るB"), "{path} ja: {body_ja}");
     }
 
-    // Finished game Viewer B with ?ply=0 preserves initial_ply and loads static assets.
-    let (st, _, body) = http_get(&ts, &format!("/game/{id}?viewer=b&ply=0")).await;
+    // Finished game at /game/{id} (and legacy ?viewer=b&ply=0) serves the viewer cleanly.
+    let (st, _, body) = http_get(&ts, &format!("/game/{id}?ply=0")).await;
     assert_eq!(st, 200);
     assert!(
         body.contains("\"initial_ply\":0")
             && body.contains("viewer-b")
             && body.contains("id=\"btn-play\"")
             && body.contains("/static/pieces-chess.js")
-            && body.contains("data-piece-style=\"chess\""),
+            && body.contains("data-piece-style=\"chess\"")
+            && !body.contains("id=\"viewer-switch\""),
         "{body}"
     );
+    let (st_legacy, _, body_legacy) = http_get(&ts, &format!("/game/{id}?viewer=b&ply=1")).await;
+    assert_eq!(st_legacy, 200);
+    assert!(body_legacy.contains("\"initial_ply\":1"), "{body_legacy}");
 
     let (st_js, kind_js, _) = http_get(&ts, "/static/viewer-b.js").await;
     assert_eq!((st_js, kind_js.as_str()), (200, "text/javascript; charset=utf-8"));
