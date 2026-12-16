@@ -489,11 +489,42 @@
   const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
   const easeInOutQuad = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
+  function readPieceStyle() {
+    try {
+      const q = new URLSearchParams(location.search).get("pieces");
+      if (q === "kanji" || q === "chess" || q === "letters") return q;
+    } catch (_) { /* ignore */ }
+    try {
+      const saved = localStorage.getItem("chu-viewer-b-piece-style");
+      if (saved === "kanji" || saved === "chess" || saved === "letters") return saved;
+      if (localStorage.getItem("chu-pieces") === "letters") return "letters";
+    } catch (_) { /* storage blocked */ }
+    return "kanji";
+  }
+
+  function writePieceStyle(style) {
+    try {
+      localStorage.setItem("chu-viewer-b-piece-style", style);
+      if (style === "kanji" || style === "letters") {
+        localStorage.setItem("chu-pieces", style);
+      }
+    } catch (_) { /* storage blocked */ }
+  }
+
   // ---- Viewer B Renderer -------------------------------------------------
   let ctx = null;
   let flipped = false;
   let animEnabled = readBoolPref("chu-viewer-b-anim", true);
+  let pieceStyle = readPieceStyle();
+  let guideBuilt = false;
   const sound = new SoundEngine();
+
+  function makePiece(p, visualRotated, helpers) {
+    if (pieceStyle === "chess" && window.ChuChessPieces) {
+      return window.ChuChessPieces.createChessPieceNode(p, helpers);
+    }
+    return createPieceNode(p, visualRotated, pieceStyle === "kanji", helpers);
+  }
 
   let boardColEl = null;
   let filesEl = null;
@@ -555,6 +586,9 @@
     const board = ctx.boardEl;
     board.replaceChildren();
     board.appendChild(createSharedDefsSvg());
+    if (window.ChuChessPieces) {
+      board.appendChild(window.ChuChessPieces.createChessDefsSvg());
+    }
 
     const wrap = document.createElement("div");
     wrap.className = "vb-wrap";
@@ -639,7 +673,7 @@
     updateCoords();
   }
 
-  function renderStaticPosition(rows, hotInfo, sel, hints, kanjiMode) {
+  function renderStaticPosition(rows, hotInfo, sel, hints) {
     for (let vr = 0; vr < 12; vr++) {
       for (let vc = 0; vc < 12; vc++) {
         const [r, c] = visualToBoard(vr, vc);
@@ -660,7 +694,7 @@
 
         if (p) {
           const visualRotated = flipped ? !p.gote : p.gote;
-          sq.replaceChildren(createPieceNode(p, visualRotated, kanjiMode, ctx.helpers));
+          sq.replaceChildren(makePiece(p, visualRotated, ctx.helpers));
         } else {
           sq.replaceChildren();
         }
@@ -692,11 +726,11 @@
     activeTimers.push(tid);
   }
 
-  function makeFloater(piece, kanjiMode) {
+  function makeFloater(piece) {
     const visualRotated = flipped ? !piece.gote : piece.gote;
     const floater = document.createElement("div");
     floater.className = "vb-floater";
-    floater.appendChild(createPieceNode(piece, visualRotated, kanjiMode, ctx.helpers));
+    floater.appendChild(makePiece(piece, visualRotated, ctx.helpers));
     overlayEl.appendChild(floater);
     return floater;
   }
@@ -753,7 +787,7 @@
     });
   }
 
-  function animatePromotionFlip(token, floater, atRC, afterPiece, kanjiMode) {
+  function animatePromotionFlip(token, floater, atRC, afterPiece) {
     return new Promise((resolve) => {
       if (token !== animToken) { resolve(false); return; }
       const [vr, vc] = boardToVisual(atRC[0], atRC[1]);
@@ -769,7 +803,7 @@
         if (raw >= 0.5 && !swapped) {
           swapped = true;
           const visualRotated = flipped ? !afterPiece.gote : afterPiece.gote;
-          floater.replaceChildren(createPieceNode(afterPiece, visualRotated, kanjiMode, ctx.helpers));
+          floater.replaceChildren(makePiece(afterPiece, visualRotated, ctx.helpers));
         }
         // Smooth flip squeeze across X
         const flipScaleX = Math.max(0.06, Math.abs(Math.cos(Math.PI * raw)));
@@ -831,7 +865,7 @@
     }
   }
 
-  async function runForwardAnimation(token, transition, kanjiMode) {
+  async function runForwardAnimation(token, transition) {
     const info = transition.moveInfo;
     if (!info || !info.pieceBefore) return;
 
@@ -849,17 +883,17 @@
     if (info.mid && info.capturedMid) {
       const midCell = getCell(info.mid);
       const visRot = flipped ? !info.capturedMid.gote : info.capturedMid.gote;
-      capMidNode = createPieceNode(info.capturedMid, visRot, kanjiMode, ctx.helpers);
+      capMidNode = makePiece(info.capturedMid, visRot, ctx.helpers);
       midCell.appendChild(capMidNode);
     }
     let capToNode = null;
     if (info.capturedTo) {
       const visRot = flipped ? !info.capturedTo.gote : info.capturedTo.gote;
-      capToNode = createPieceNode(info.capturedTo, visRot, kanjiMode, ctx.helpers);
+      capToNode = makePiece(info.capturedTo, visRot, ctx.helpers);
       destCell.appendChild(capToNode);
     }
 
-    const floater = makeFloater(info.pieceBefore, kanjiMode);
+    const floater = makeFloater(info.pieceBefore);
 
     if (info.mid) {
       // Two-step move (Lion double move, double capture, igui, jitto, Falcon/Eagle)
@@ -922,7 +956,7 @@
     }
 
     if (info.promoted && info.pieceAfter) {
-      const okPromo = await animatePromotionFlip(token, floater, info.to, info.pieceAfter, kanjiMode);
+      const okPromo = await animatePromotionFlip(token, floater, info.to, info.pieceAfter);
       if (!okPromo) return;
     }
 
@@ -931,7 +965,7 @@
     if (destPc) destPc.classList.remove("vb-hidden");
   }
 
-  async function runBackwardAnimation(token, transition, kanjiMode) {
+  async function runBackwardAnimation(token, transition) {
     const info = transition.moveInfo;
     if (!info || !info.pieceBefore) return;
 
@@ -955,7 +989,7 @@
 
     // Start floater with the piece as it appeared at `to` (promoted if it had promoted)
     const startPiece = info.pieceAfter || info.pieceBefore;
-    const floater = makeFloater(startPiece, kanjiMode);
+    const floater = makeFloater(startPiece);
 
     const revealPiece = (node) => {
       if (!node) return;
@@ -1020,6 +1054,12 @@
       svg.appendChild(svgEl("polygon", { points: "11,5 6,9 2,9 2,15 6,15 11,19", fill: "currentColor", stroke: "none" }));
       svg.appendChild(svgEl("line", { x1: 22, y1: 9, x2: 16, y2: 15 }));
       svg.appendChild(svgEl("line", { x1: 16, y1: 9, x2: 22, y2: 15 }));
+    } else if (kind === "chess") {
+      svg.appendChild(svgEl("path", {
+        d: "M7 20h10v-2.2H7V20zm1.2-4c.4-2.5 1.8-4.5 3.4-5.7-.9.2-2.2.7-3 .3-.8-.4-.5-1.9.6-2.9l2.4-2.1-.1-2.1 2.4 1.3c2.5-.1 4.8 1.7 5.2 4.6.4 2.3-.5 4.6-1.3 6.6H8.2z",
+        fill: "currentColor",
+        stroke: "none",
+      }));
     }
     return svg;
   }
@@ -1128,6 +1168,37 @@
     }
   }
 
+  function updatePieceStyleUI() {
+    document.querySelectorAll("#piece-style [data-piece-style]").forEach((btn) => {
+      const style = btn.getAttribute("data-piece-style");
+      btn.setAttribute("aria-pressed", style === pieceStyle ? "true" : "false");
+      if (style === "chess" && !btn.firstChild) {
+        btn.replaceChildren(iconSvg("chess"));
+      }
+    });
+    const guide = document.getElementById("piece-guide");
+    if (guide) {
+      const show = pieceStyle === "chess" && !!window.ChuChessPieces;
+      guide.hidden = !show;
+      if (show && !guideBuilt) {
+        const body = document.getElementById("piece-guide-body");
+        if (body) {
+          body.replaceChildren(window.ChuChessPieces.buildLegendContent(ctx.isJa, ctx.helpers));
+          guideBuilt = true;
+        }
+      }
+    }
+  }
+
+  function setPieceStyle(nextStyle) {
+    if (nextStyle !== "kanji" && nextStyle !== "chess" && nextStyle !== "letters") return;
+    if (nextStyle === pieceStyle) return;
+    pieceStyle = nextStyle;
+    writePieceStyle(pieceStyle);
+    updatePieceStyleUI();
+    ctx.actions.redraw();
+  }
+
   function bindControls() {
     boardColEl = document.querySelector(".game-layout.viewer-b .board-col");
     const playBtn = document.getElementById("btn-play");
@@ -1154,8 +1225,13 @@
       });
     }
 
+    document.querySelectorAll("#piece-style [data-piece-style]").forEach((btn) => {
+      btn.addEventListener("click", () => setPieceStyle(btn.getAttribute("data-piece-style")));
+    });
+
     updatePlayButton();
     updateSettingButtons();
+    updatePieceStyleUI();
   }
 
   // ---- Register pluggable renderer with board.js -------------------------
@@ -1197,15 +1273,15 @@
         else hints = new Map(ctx.helpers.genHints(rows, sel[0], sel[1]).map(([r, c]) => [r * 12 + c, !!rows[r][c]]));
       }
 
-      renderStaticPosition(rows, hotInfo, sel, hints, st.kanji);
+      renderStaticPosition(rows, hotInfo, sel, hints);
 
       if (transition && transition.type === "step") {
         if (!animEnabled) {
           runStepSoundOnly(token, transition);
         } else if (transition.direction === 1) {
-          runForwardAnimation(token, transition, st.kanji);
+          runForwardAnimation(token, transition);
         } else {
-          runBackwardAnimation(token, transition, st.kanji);
+          runBackwardAnimation(token, transition);
         }
       }
     },

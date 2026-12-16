@@ -710,6 +710,7 @@ async fn static_file(Path(file): Path<String>) -> Response {
     let (body, kind): (&'static str, &str) = match file.as_str() {
         "htmx.min.js" => (include_str!("static/htmx.min.js"), "text/javascript; charset=utf-8"),
         "board.js" => (include_str!("static/board.js"), "text/javascript; charset=utf-8"),
+        "pieces-chess.js" => (include_str!("static/pieces-chess.js"), "text/javascript; charset=utf-8"),
         "viewer-b.js" => (include_str!("static/viewer-b.js"), "text/javascript; charset=utf-8"),
         "chart.js" => (include_str!("static/chart.js"), "text/javascript; charset=utf-8"),
         "style.css" => (include_str!("static/style.css"), "text/css; charset=utf-8"),

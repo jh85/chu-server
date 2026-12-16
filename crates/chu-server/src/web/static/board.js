@@ -241,12 +241,17 @@
     return dests;
   }
 
+  const AMBIGUOUS_PROMO = new Set(["i", "c", "s", "f", "g", "b", "r", "o", "x"]);
   function pieceName(p) {
     const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
     if (isJa) {
-      return (p.gote ? "後手 " : "先手 ") + ((p.promoted ? PNAME_JA : NAME_JA)[p.code] || letter);
+      const base = (p.promoted ? PNAME_JA : NAME_JA)[p.code] || letter;
+      const note = (p.promoted && AMBIGUOUS_PROMO.has(p.code)) ? `（成${NAME_JA[p.code]}）` : "";
+      return (p.gote ? "後手 " : "先手 ") + base + note;
     }
-    return (p.gote ? "gote " : "sente ") + ((p.promoted ? PNAME : NAME)[p.code] || letter);
+    const base = (p.promoted ? PNAME : NAME)[p.code] || letter;
+    const note = (p.promoted && AMBIGUOUS_PROMO.has(p.code)) ? ` (promoted ${NAME[p.code]})` : "";
+    return (p.gote ? "gote " : "sente ") + base + note;
   }
 
   function updateSelInfo() {
@@ -507,11 +512,14 @@
       e.preventDefault();
     }
   });
-  el("pieces").addEventListener("click", () => {
-    kanji = !kanji;
-    try { localStorage.setItem("chu-pieces", kanji ? "kanji" : "letters"); } catch (_) { /* storage blocked */ }
-    drawBoard({ type: "instant", source: "pieces" });
-  });
+  const piecesBtn = el("pieces");
+  if (piecesBtn) {
+    piecesBtn.addEventListener("click", () => {
+      kanji = !kanji;
+      try { localStorage.setItem("chu-pieces", kanji ? "kanji" : "letters"); } catch (_) { /* storage blocked */ }
+      drawBoard({ type: "instant", source: "pieces" });
+    });
+  }
 
   // ---- clocks
   const clockEl = { b: el("clock-b"), w: el("clock-w") };

@@ -797,11 +797,23 @@ fn board_block(sente: &str, gote: &str, clocks: [&str; 2], moves: &[RenderedMove
                         button type="button" #btn-flip title=(t.t_flip) aria-pressed="false" {}
                         button type="button" #btn-sound title=(t.t_sound) aria-pressed="true" {}
                         button type="button" #btn-anim title=(t.t_anim) aria-pressed="true" { (t.anim_label) }
+                        span #piece-style.piece-style role="group" aria-label=(t.t_pieces) {
+                            button type="button" data-piece-style="kanji" title=(t.t_style_kanji) aria-pressed="true" { "漢" }
+                            button type="button" data-piece-style="chess" title=(t.t_style_chess) aria-pressed="false" {}
+                            button type="button" data-piece-style="letters" title=(t.t_style_letters) aria-pressed="false" { "A" }
+                        }
+                    } @else {
+                        button type="button" #pieces title=(t.t_pieces) { "漢/A" }
                     }
-                    button type="button" #pieces title=(t.t_pieces) { "漢/A" }
                     span #sel-info.muted {}
                 }
                 p.hint-legend.muted.small { (t.hint_legend) }
+                @if is_b {
+                    details #piece-guide.piece-guide hidden {
+                        summary { (t.piece_guide) }
+                        div #piece-guide-body.piece-guide-body {}
+                    }
+                }
             }
             aside.panel-col {
                 section.moves-panel {
@@ -878,7 +890,10 @@ pub fn live_game(
         }
         (board_block(&st.sente, &st.gote, [&clock_b, &clock_w], &moves, viewer, lang))
         (json_script("game-data", &data))
-        @if is_b { script src="/static/viewer-b.js" defer {} }
+        @if is_b {
+            script src="/static/pieces-chess.js" defer {}
+            script src="/static/viewer-b.js" defer {}
+        }
         script src="/static/board.js" defer {}
     })
 }
@@ -954,7 +969,10 @@ pub fn finished_game(
             }
         }
         (json_script("game-data", &data))
-        @if is_b { script src="/static/viewer-b.js" defer {} }
+        @if is_b {
+            script src="/static/pieces-chess.js" defer {}
+            script src="/static/viewer-b.js" defer {}
+        }
         script src="/static/board.js" defer {}
     })
 }

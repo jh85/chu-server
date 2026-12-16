@@ -719,10 +719,19 @@ async fn dual_viewers_a_and_b_routes_and_links() {
     // Finished game Viewer B with ?ply=0 preserves initial_ply and loads static assets.
     let (st, _, body) = http_get(&ts, &format!("/game/{id}?viewer=b&ply=0")).await;
     assert_eq!(st, 200);
-    assert!(body.contains("\"initial_ply\":0") && body.contains("viewer-b") && body.contains("id=\"btn-play\""), "{body}");
+    assert!(
+        body.contains("\"initial_ply\":0")
+            && body.contains("viewer-b")
+            && body.contains("id=\"btn-play\"")
+            && body.contains("/static/pieces-chess.js")
+            && body.contains("data-piece-style=\"chess\""),
+        "{body}"
+    );
 
     let (st_js, kind_js, _) = http_get(&ts, "/static/viewer-b.js").await;
     assert_eq!((st_js, kind_js.as_str()), (200, "text/javascript; charset=utf-8"));
+    let (st_ch, kind_ch, _) = http_get(&ts, "/static/pieces-chess.js").await;
+    assert_eq!((st_ch, kind_ch.as_str()), (200, "text/javascript; charset=utf-8"));
     let (st_css, kind_css, _) = http_get(&ts, "/static/viewer-b.css").await;
     assert_eq!((st_css, kind_css.as_str()), (200, "text/css; charset=utf-8"));
 }
