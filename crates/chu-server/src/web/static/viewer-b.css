@@ -1,0 +1,393 @@
+/* Viewer B: Traditional Hon-kaya wooden Chu Shogi board, beveled Tsuge
+   boxwood SVG pieces, smooth piece movement animations, and rich controls. */
+
+.game-layout.viewer-b .board-col {
+  max-width: 640px;
+}
+@media (min-width: 960px) {
+  .game-layout.viewer-b {
+    grid-template-columns: minmax(0, 640px) minmax(240px, 320px);
+  }
+  .game-layout.viewer-b ol.moves {
+    max-height: 640px;
+  }
+}
+
+/* Board orientation flip swaps top/bottom player cards cleanly */
+.game-layout.viewer-b .board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.game-layout.viewer-b .board-col .player-card.gote { order: 1; }
+.game-layout.viewer-b .board-col #board { order: 2; }
+.game-layout.viewer-b .board-col .player-card.sente { order: 3; }
+.game-layout.viewer-b .board-col .controls { order: 4; }
+.game-layout.viewer-b .board-col .hint-legend { order: 5; }
+
+.game-layout.viewer-b .board-col.flipped .player-card.sente { order: 1; }
+.game-layout.viewer-b .board-col.flipped .player-card.gote { order: 3; }
+
+/* Board outer container: transparent frame holding outside coordinates + wooden slab */
+.viewer-b #board.board {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+}
+
+.vb-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  grid-template-rows: 20px auto;
+  align-items: stretch;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.vb-files {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  padding: 0 10px;
+  align-items: center;
+}
+.vb-ranks {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: repeat(12, minmax(0, 1fr));
+  padding: 10px 0;
+  align-items: center;
+  justify-items: center;
+}
+.vb-coord {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b4c37;
+  font-family: "Noto Serif CJK JP", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+.vb-ranks.ja .vb-coord {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: -0.05em;
+}
+:root[data-theme="dark"] .vb-coord {
+  color: #b9ad97;
+}
+
+/* The wooden Hon-kaya board slab */
+.vb-slab {
+  grid-column: 1;
+  grid-row: 2;
+  position: relative;
+  padding: 10px;
+  border-radius: 5px;
+  background-color: #d6a65a;
+  background-size: cover;
+  background-position: center;
+  box-shadow:
+    0 2px 4px rgba(42, 24, 6, 0.22),
+    0 10px 26px rgba(42, 24, 6, 0.22),
+    inset 0 1px 1px rgba(255, 244, 214, 0.58),
+    inset 0 -2px 5px rgba(84, 48, 12, 0.30);
+  border: 1px solid #966b30;
+}
+
+/* Inner 12x12 playable grid with slightly taller shogi square proportions */
+.vb-playfield {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 12 / 12.84;
+  border: 2px solid #2b1c0c;
+  box-shadow: inset 0 0 0 0.5px rgba(43, 28, 12, 0.4);
+  overflow: visible;
+}
+
+/* Crisp SVG grid lines & Chu Shogi star points (hoshi) */
+.vb-grid-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  display: block;
+}
+
+/* Interactive 12x12 square cells */
+.vb-cells {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(12, minmax(0, 1fr));
+  z-index: 2;
+}
+
+.vb-sq {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: visible;
+}
+
+/* Last-move highlights harmonized with warm golden wood */
+.vb-sq.hot-from {
+  background: rgba(255, 232, 118, 0.36);
+  box-shadow: inset 0 0 0 1.5px rgba(186, 128, 14, 0.45);
+}
+.vb-sq.hot-mid {
+  background: rgba(255, 214, 92, 0.40);
+  box-shadow: inset 0 0 0 1.5px rgba(196, 120, 16, 0.52);
+}
+.vb-sq.hot-to {
+  background: rgba(255, 224, 82, 0.54);
+  box-shadow: inset 0 0 0 2px rgba(188, 116, 10, 0.68);
+}
+
+/* Selected square */
+.vb-sq.sel {
+  background: rgba(45, 114, 218, 0.30);
+  box-shadow: inset 0 0 0 2.5px rgba(30, 92, 198, 0.88);
+}
+
+/* Legal move hints adapted to the wooden board */
+.vb-sq.hint {
+  background: rgba(44, 110, 214, 0.14);
+}
+.vb-sq.hint::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 28%;
+  height: 26%;
+  border-radius: 50%;
+  background: rgba(28, 86, 194, 0.68);
+  box-shadow: 0 0 0 2px rgba(255, 248, 225, 0.48);
+  pointer-events: none;
+  z-index: 4;
+}
+.vb-sq.hint.capture {
+  background: rgba(196, 48, 38, 0.16);
+}
+.vb-sq.hint.capture::after {
+  width: 86%;
+  height: 84%;
+  border-radius: 50%;
+  background: transparent;
+  border: 2.5px solid rgba(25, 86, 196, 0.85);
+  box-shadow: 0 0 0 1.5px rgba(255, 248, 225, 0.55);
+  box-sizing: border-box;
+}
+
+/* Hover feedback on interactive squares with pieces */
+.vb-sq.has-pc:hover::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  background: rgba(255, 252, 236, 0.16);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Piece wrapper & SVG styling */
+.vb-pc {
+  position: absolute;
+  inset: 3%;
+  z-index: 2;
+  width: 94%;
+  height: 94%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform, opacity;
+  filter: drop-shadow(1.1px 2.2px 1.6px rgba(32, 18, 4, 0.42));
+}
+.vb-pc svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.vb-pc.vb-hidden {
+  opacity: 0;
+}
+
+/* Capture disappear & reverse-restore transitions */
+.vb-pc.vb-capturing {
+  animation: vb-cap-out 130ms ease-in forwards;
+}
+@keyframes vb-cap-out {
+  0%   { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.72); }
+}
+
+.vb-pc.vb-restoring {
+  animation: vb-cap-in 145ms ease-out forwards;
+}
+@keyframes vb-cap-in {
+  0%   { opacity: 0; transform: scale(0.76); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* Subtle impact ripple on capture & warm golden shimmer on promotion */
+.vb-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.vb-fx-capture {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  border: 2px solid rgba(185, 52, 32, 0.72);
+  transform: translate(-50%, -50%) scale(0.45);
+  animation: vb-ring-pop 240ms ease-out forwards;
+}
+@keyframes vb-ring-pop {
+  0%   { opacity: 0.9; transform: translate(-50%, -50%) scale(0.45); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.18); }
+}
+
+.vb-fx-promote {
+  position: absolute;
+  inset: -4%;
+  border-radius: 6px;
+  background: radial-gradient(circle, rgba(255, 224, 102, 0.78) 0%, rgba(212, 80, 32, 0.28) 55%, transparent 75%);
+  animation: vb-promo-glow 320ms ease-out forwards;
+}
+@keyframes vb-promo-glow {
+  0%   { opacity: 0; transform: scale(0.65); }
+  35%  { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.22); }
+}
+
+/* Animation overlay above the grid */
+.vb-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  overflow: visible;
+}
+.vb-floater {
+  position: absolute;
+  width: calc(100% / 12);
+  height: calc(100% / 12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  pointer-events: none;
+}
+.vb-floater .vb-pc {
+  filter: drop-shadow(3px 6px 5px rgba(28, 15, 3, 0.38));
+}
+
+/* Viewer B controls bar polish */
+.viewer-b .controls {
+  gap: 5px;
+}
+.viewer-b .controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: 15px;
+  transition: border-color 120ms, background-color 120ms, color 120ms;
+}
+.viewer-b .controls button svg.ctrl-ico {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+.viewer-b .controls button[aria-pressed="true"]#btn-play {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.viewer-b .controls button[aria-pressed="true"]#btn-flip {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.viewer-b .controls button[aria-pressed="false"]#btn-sound,
+.viewer-b .controls button[aria-pressed="false"]#btn-anim {
+  opacity: 0.52;
+}
+.viewer-b .ctrl-select {
+  min-height: 36px;
+  padding: 0 6px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  cursor: pointer;
+}
+.viewer-b .ctrl-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 2px;
+}
+.viewer-b #pieces {
+  margin-left: 0;
+  font-size: 13px;
+}
+.viewer-b #btn-anim {
+  font-size: 13px;
+  font-weight: 600;
+}
+.viewer-b #ply {
+  min-width: 64px;
+  font-size: 13px;
+}
+
+/* Responsive adjustments for smaller / phone viewports */
+@media (max-width: 480px) {
+  .vb-wrap {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    grid-template-rows: 16px auto;
+  }
+  .vb-slab {
+    padding: 5px;
+  }
+  .vb-files {
+    padding: 0 5px;
+  }
+  .vb-ranks {
+    padding: 5px 0;
+  }
+  .vb-coord {
+    font-size: 9px;
+  }
+  .vb-playfield {
+    border-width: 1.5px;
+  }
+  .viewer-b .controls button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0 6px;
+    font-size: 14px;
+  }
+  .viewer-b .ctrl-sep {
+    display: none;
+  }
+}

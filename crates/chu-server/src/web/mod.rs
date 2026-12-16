@@ -477,6 +477,37 @@ async fn set_lang(Path(which): Path<String>, Query(q): Query<LangQuery>) -> Resp
     (StatusCode::SEE_OTHER, head, "").into_response()
 }
 
+/// Which game viewer implementation to serve.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Viewer {
+    #[default]
+    A,
+    B,
+}
+
+impl Viewer {
+    pub fn from_query(v: Option<&str>) -> Viewer {
+        if v.is_some_and(|s| s.eq_ignore_ascii_case("b")) {
+            Viewer::B
+        } else {
+            Viewer::A
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Viewer::A => "a",
+            Viewer::B => "b",
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct GameQuery {
+    viewer: Option<String>,
+    ply: Option<usize>,
+}
+
 /// A finished game's move with the position after it.
 #[derive(Debug, Clone, Serialize)]
 pub struct MoveRow {
@@ -486,13 +517,19 @@ pub struct MoveRow {
     pub sfen: String,
 }
 
-async fn game(State(ctx): Shared, headers: HeaderMap, Path(id): Path<String>) -> WebResult<Response> {
+async fn game(
+    State(ctx): Shared,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<GameQuery>,
+) -> WebResult<Response> {
     let lang = i18n::Lang::from_headers(&headers);
+    let viewer = Viewer::from_query(q.viewer.as_deref());
     if let Some((state, _)) = watch(&ctx.lobby, &id).await {
-        return Ok(pages::live_game(lang, &state, ctx.league(&state.league)).into_response());
+        return Ok(pages::live_game(lang, viewer, q.ply, &state, ctx.league(&state.league)).into_response());
     }
-    let q = format!("SELECT {GAME_COLS} FROM games WHERE id = ?");
-    let row: Option<GameTuple> = sqlx::query_as(&q).bind(&id).fetch_optional(&ctx.db).await?;
+    let q_sql = format!("SELECT {GAME_COLS} FROM games WHERE id = ?");
+    let row: Option<GameTuple> = sqlx::query_as(&q_sql).bind(&id).fetch_optional(&ctx.db).await?;
     let row = row.map(GameRow::from);
     let Some(row) = row else { return Err(not_found(&format!("No game {id}."))) };
     let (initial_sfen,): (String,) =
@@ -510,7 +547,7 @@ async fn game(State(ctx): Shared, headers: HeaderMap, Path(id): Path<String>) ->
             MoveRow { side: if sente { "b" } else { "w" }, usi, elapsed_ms, sfen }
         })
         .collect();
-    Ok(pages::finished_game(lang, &row, ctx.league(&row.league), &initial_sfen, &moves).into_response())
+    Ok(pages::finished_game(lang, viewer, q.ply, &row, ctx.league(&row.league), &initial_sfen, &moves).into_response())
 }
 
 async fn watch(lobby: &LobbyTx, id: &str) -> Option<(crate::game::LiveState, tokio::sync::broadcast::Receiver<LiveEvent>)> {
@@ -673,8 +710,10 @@ async fn static_file(Path(file): Path<String>) -> Response {
     let (body, kind): (&'static str, &str) = match file.as_str() {
         "htmx.min.js" => (include_str!("static/htmx.min.js"), "text/javascript; charset=utf-8"),
         "board.js" => (include_str!("static/board.js"), "text/javascript; charset=utf-8"),
+        "viewer-b.js" => (include_str!("static/viewer-b.js"), "text/javascript; charset=utf-8"),
         "chart.js" => (include_str!("static/chart.js"), "text/javascript; charset=utf-8"),
         "style.css" => (include_str!("static/style.css"), "text/css; charset=utf-8"),
+        "viewer-b.css" => (include_str!("static/viewer-b.css"), "text/css; charset=utf-8"),
         _ => return not_found("No such file.").into_response(),
     };
     let mut r = ([(header::CONTENT_TYPE, kind)], body).into_response();

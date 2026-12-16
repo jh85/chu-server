@@ -1,13 +1,14 @@
-// The game page: a 12x12 SFEN board, the move list, the clocks, and for a
-// live game the SSE stream (/game/<id>/events). Positions come from the
-// server as SFENs; the blue move hints are client-side pseudo-legal
-// destinations (movement + blocking, own pieces excluded) and ignore check,
-// repetition and the finer lion rules.
+// The game page: shared 12x12 SFEN/USI game engine, move list, clocks, live
+// SSE stream (/game/<id>/events), and the default Viewer A board renderer.
+// Viewer B registers window.ChuViewerRenderer before this script runs to
+// customize board/piece rendering, animations, sound effects, flip, and replay
+// without duplicating any game logic or adding overhead to Viewer A.
 (() => {
   "use strict";
   const el = (id) => document.getElementById(id);
   const data = JSON.parse(el("game-data").textContent);
   const isJa = (data.lang || document.documentElement.lang || "en") === "ja";
+  const isViewerB = data.viewer === "b";
 
   const RANKS_JA = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
   const CLOCK_USED = isJa ? "消費時間" : "Used";
@@ -67,6 +68,43 @@
   /** Squares named in a USI move, e.g. "7e7f7g" -> [[row, col], ...]. */
   function squares(usi) {
     return [...(usi || "").matchAll(/(\d{1,2})([a-l])/g)].map((m) => [m[2].charCodeAt(0) - 97, 12 - Number(m[1])]);
+  }
+
+  /** Analyze a move from before/after board matrices and USI notation. */
+  function analyzeMove(beforeRows, afterRows, usi) {
+    const sq = squares(usi);
+    if (sq.length < 2) return null;
+    const from = sq[0];
+    const mid = sq.length === 3 ? sq[1] : null;
+    const to = sq[sq.length - 1];
+    const promoted = (usi || "").endsWith("+");
+    const pieceBefore = (beforeRows[from[0]] || [])[from[1]] || null;
+    const pieceAfter = (afterRows[to[0]] || [])[to[1]] || pieceBefore;
+    const isReturn = mid !== null && to[0] === from[0] && to[1] === from[1];
+    const capturedMid = mid ? ((beforeRows[mid[0]] || [])[mid[1]] || null) : null;
+    const capturedTo = isReturn ? null : ((beforeRows[to[0]] || [])[to[1]] || null);
+    const isIgui = isReturn && !!capturedMid;
+    const isJitto = isReturn && !capturedMid;
+    const isDoubleCapture = Boolean(capturedMid && capturedTo);
+    let isJump = false;
+    if (!mid && pieceBefore) {
+      const dr = to[0] - from[0], dc = to[1] - from[1];
+      const adr = Math.abs(dr), adc = Math.abs(dc);
+      const fwd = pieceBefore.gote ? 1 : -1;
+      const code = pieceBefore.code;
+      const prom = pieceBefore.promoted;
+      if (!prom && code === "o" && ((adr === 2 && adc === 0) || (adr === 0 && adc === 2))) isJump = true;
+      else if (!prom && code === "x" && adr === 2 && adc === 2) isJump = true;
+      else if ((code === "n" || (prom && code === "o")) && Math.max(adr, adc) === 2) isJump = true;
+      else if (prom && code === "h" && dr === 2 * fwd && adc === 0) isJump = true;
+      else if (prom && code === "d" && dr === 2 * fwd && adc === 2) isJump = true;
+    }
+    return {
+      usi, sq, from, mid, to, promoted,
+      pieceBefore, pieceAfter,
+      capturedMid, capturedTo,
+      isReturn, isIgui, isJitto, isDoubleCapture, isJump,
+    };
   }
 
   function jaSqLabel(r, c) {
@@ -205,6 +243,9 @@
 
   function pieceName(p) {
     const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
+    if (isJa) {
+      return (p.gote ? "後手 " : "先手 ") + ((p.promoted ? PNAME_JA : NAME_JA)[p.code] || letter);
+    }
     return (p.gote ? "gote " : "sente ") + ((p.promoted ? PNAME : NAME)[p.code] || letter);
   }
 
@@ -216,7 +257,11 @@
     const p = (rows[sel[0]] || [])[sel[1]];
     if (!p) { sel = null; info.textContent = ""; return; }
     const n = genHints(rows, sel[0], sel[1]).length;
-    info.textContent = `${pieceName(p)} · ${n} move${n === 1 ? "" : "s"}`;
+    if (isJa) {
+      info.textContent = `${pieceName(p)} · 移動候補 ${n}`;
+    } else {
+      info.textContent = `${pieceName(p)} · ${n} move${n === 1 ? "" : "s"}`;
+    }
   }
 
   let kanji = true;
@@ -230,6 +275,9 @@
   // Selected square [row, col] or null; viewing only, cleared on navigation.
   let sel = null;
 
+  const board = el("board");
+
+  // ---- Default Viewer A renderer ----------------------------------------
   const SVG_NS = "http://www.w3.org/2000/svg";
   function makePieceOutline() {
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -242,61 +290,96 @@
     return svg;
   }
 
-  const board = el("board");
-  function drawBoard() {
-    const rows = parseBoard(positions[cur]);
-    const hot = new Set(cur > 0 ? squares(moves[cur - 1].usi).map(([r, c]) => r * 12 + c) : []);
-    let hints = new Map();
-    if (sel) {
-      const p = (rows[sel[0]] || [])[sel[1]];
-      if (!p) sel = null;
-      else hints = new Map(genHints(rows, sel[0], sel[1]).map(([r, c]) => [r * 12 + c, !!rows[r][c]]));
-    }
-    const grid = document.createElement("div");
-    grid.className = "grid";
-    const label = (text, cls) => {
-      const d = grid.appendChild(document.createElement("div"));
-      d.className = cls;
-      d.textContent = text;
-    };
-    for (let f = 12; f >= 1; f--) label(f, "coord");
-    label("", "coord");
-    rows.forEach((cells, r) => {
-      cells.forEach((p, c) => {
-        const k = r * 12 + c;
-        const sq = grid.appendChild(document.createElement("div"));
-        sq.className = "sq"
-          + (hot.has(k) ? " hot" : "")
-          + (sel && sel[0] === r && sel[1] === c ? " sel" : "")
-          + (hints.has(k) ? " hint" + (hints.get(k) ? " capture" : "") : "");
-        sq.addEventListener("click", () => onSquare(r, c));
-        if (!p) return;
-        const span = sq.appendChild(document.createElement("span"));
-        span.className = "pc" + (p.gote ? " gote" : "") + (p.promoted ? " promoted" : "") + (kanji ? " kanji" : "");
-        span.title = pieceName(p);
-        span.appendChild(makePieceOutline());
-        const glyph = span.appendChild(document.createElement("span"));
-        glyph.className = "pc-label";
-        const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
-        glyph.textContent = kanji ? (p.promoted ? PKANJI : KANJI)[p.code] || letter : letter;
+  const viewerARenderer = {
+    render() {
+      const rows = parseBoard(positions[cur]);
+      const hot = new Set(cur > 0 ? squares(moves[cur - 1].usi).map(([r, c]) => r * 12 + c) : []);
+      let hints = new Map();
+      if (sel) {
+        const p = (rows[sel[0]] || [])[sel[1]];
+        if (!p) sel = null;
+        else hints = new Map(genHints(rows, sel[0], sel[1]).map(([r, c]) => [r * 12 + c, !!rows[r][c]]));
+      }
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      const label = (text, cls) => {
+        const d = grid.appendChild(document.createElement("div"));
+        d.className = cls;
+        d.textContent = text;
+      };
+      for (let f = 12; f >= 1; f--) label(f, "coord");
+      label("", "coord");
+      rows.forEach((cells, r) => {
+        cells.forEach((p, c) => {
+          const k = r * 12 + c;
+          const sq = grid.appendChild(document.createElement("div"));
+          sq.className = "sq"
+            + (hot.has(k) ? " hot" : "")
+            + (sel && sel[0] === r && sel[1] === c ? " sel" : "")
+            + (hints.has(k) ? " hint" + (hints.get(k) ? " capture" : "") : "");
+          sq.addEventListener("click", () => onSquare(r, c));
+          if (!p) return;
+          const span = sq.appendChild(document.createElement("span"));
+          span.className = "pc" + (p.gote ? " gote" : "") + (p.promoted ? " promoted" : "") + (kanji ? " kanji" : "");
+          span.title = pieceName(p);
+          span.appendChild(makePieceOutline());
+          const glyph = span.appendChild(document.createElement("span"));
+          glyph.className = "pc-label";
+          const letter = (p.promoted ? "+" : "") + (p.gote ? p.code : p.code.toUpperCase());
+          glyph.textContent = kanji ? (p.promoted ? PKANJI : KANJI)[p.code] || letter : letter;
+        });
+        label(isJa ? RANKS_JA[r] : String.fromCharCode(97 + r), "coord rank");
       });
-      label(isJa ? RANKS_JA[r] : String.fromCharCode(97 + r), "coord rank");
-    });
-    board.replaceChildren(grid);
-    el("ply").textContent = cur === 0 ? "start" : `${cur} / ${moves.length}`;
+      board.replaceChildren(grid);
+    },
+  };
+
+  const renderer = (isViewerB && window.ChuViewerRenderer) ? window.ChuViewerRenderer : viewerARenderer;
+
+  function syncLinks() {
+    const sw = el("viewer-switch");
+    if (sw && data.game_id) {
+      const targetViewer = isViewerB ? "a" : "b";
+      const base = `/game/${encodeURIComponent(data.game_id)}`;
+      if (targetViewer === "b") {
+        sw.href = `${base}?viewer=b&ply=${cur}`;
+      } else {
+        sw.href = `${base}?ply=${cur}`;
+      }
+    }
+    if (data.game_id) {
+      const path = isViewerB
+        ? `/game/${data.game_id}?viewer=b&ply=${cur}`
+        : `/game/${data.game_id}?ply=${cur}`;
+      const enc = encodeURIComponent(path).replace(/%2F/g, "/");
+      document.querySelectorAll("header nav.lang a").forEach((a) => {
+        const m = a.getAttribute("href") && a.getAttribute("href").match(/^(\/lang\/(?:ja|en))\?/);
+        if (m) a.setAttribute("href", `${m[1]}?next=${enc}`);
+      });
+    }
+  }
+
+  function updateChrome() {
+    el("ply").textContent = cur === 0 ? (isJa ? "開始" : "start") : `${cur} / ${moves.length}`;
     document.querySelectorAll("#moves li").forEach((li, k) => li.classList.toggle("cur", k === cur - 1));
     updateSelInfo();
+    syncLinks();
+  }
+
+  function drawBoard(transition) {
+    renderer.render(transition || { type: "instant" });
+    updateChrome();
   }
 
   function onSquare(r, c) {
     const rows = parseBoard(positions[cur]);
     if (sel) {
-      if (sel[0] === r && sel[1] === c) { sel = null; drawBoard(); return; }
+      if (sel[0] === r && sel[1] === c) { sel = null; drawBoard({ type: "instant", source: "sel" }); return; }
       const targets = new Set(genHints(rows, sel[0], sel[1]).map(([rr, cc]) => rr * 12 + cc));
-      if (targets.has(r * 12 + c)) { sel = null; drawBoard(); return; } // viewing only
+      if (targets.has(r * 12 + c)) { sel = null; drawBoard({ type: "instant", source: "sel" }); return; } // viewing only
     }
     sel = rows[r][c] ? [r, c] : null;
-    drawBoard();
+    drawBoard({ type: "instant", source: "sel" });
   }
 
   const list = el("moves");
@@ -321,17 +404,47 @@
       const timeSpan = li.appendChild(document.createElement("span"));
       timeSpan.className = "mv-time";
       timeSpan.textContent = fmtElapsed(m.elapsed_ms);
-      li.addEventListener("click", () => go(k + 1));
+      li.addEventListener("click", () => {
+        if (renderer.onUserNavigate) renderer.onUserNavigate();
+        const target = k + 1;
+        go(target, { animate: Math.abs(target - cur) === 1, source: "list" });
+      });
       return li;
     }));
   }
 
-  function go(k) {
+  function go(k, opts) {
+    const o = opts || {};
+    const prev = cur;
     const nk = Math.max(0, Math.min(moves.length, k));
     if (nk !== cur) sel = null;
     cur = nk;
     follow = cur === moves.length;
-    drawBoard();
+
+    let transition = { type: "instant", source: o.source || "jump" };
+    if (o.animate && Math.abs(nk - prev) === 1) {
+      const direction = nk > prev ? 1 : -1;
+      const moveIdx = direction === 1 ? nk - 1 : prev - 1;
+      const mv = moves[moveIdx];
+      if (mv) {
+        const beforeRows = parseBoard(positions[moveIdx]);
+        const afterRows = parseBoard(positions[moveIdx + 1]);
+        const moveInfo = analyzeMove(beforeRows, afterRows, mv.usi);
+        transition = {
+          type: "step",
+          direction,
+          fromPly: prev,
+          toPly: nk,
+          move: mv,
+          beforeRows,
+          afterRows,
+          moveInfo,
+          source: o.source || "step",
+        };
+      }
+    }
+
+    drawBoard(transition);
     // Keep the current move visible by scrolling the list, never the page.
     const li = list.children[Math.max(0, cur - 1)];
     if (li) {
@@ -341,19 +454,63 @@
     }
   }
 
+  // Initialize pluggable renderer if present.
+  if (renderer.init) {
+    renderer.init({
+      data,
+      isJa,
+      boardEl: board,
+      helpers: {
+        parseBoard, squares, genHints, pieceName, analyzeMove,
+        KANJI, PKANJI, NAME, PNAME, NAME_JA, PNAME_JA, RANKS_JA,
+      },
+      getState: () => ({ positions, moves, cur, follow, sel, kanji }),
+      actions: {
+        go,
+        onSquare,
+        setSel: (s) => { sel = s; drawBoard({ type: "instant", source: "sel" }); },
+        redraw: () => drawBoard({ type: "instant", source: "redraw" }),
+      },
+    });
+  }
+
   document.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => {
+    if (renderer.onUserNavigate) renderer.onUserNavigate();
     const step = b.dataset.step;
-    go(step === "first" ? 0 : step === "back" ? cur - 1 : step === "fwd" ? cur + 1 : moves.length);
+    if (step === "first") go(0, { animate: false, source: "jump" });
+    else if (step === "back") go(cur - 1, { animate: true, source: "step" });
+    else if (step === "fwd") go(cur + 1, { animate: true, source: "step" });
+    else go(moves.length, { animate: false, source: "jump" });
   }));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") go(cur - 1);
-    else if (e.key === "ArrowRight") go(cur + 1);
-    else if (e.key === "Escape" && sel) { sel = null; drawBoard(); }
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (renderer.onUserNavigate) renderer.onUserNavigate();
+      go(cur - 1, { animate: true, source: "step" });
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (renderer.onUserNavigate) renderer.onUserNavigate();
+      go(cur + 1, { animate: true, source: "step" });
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (renderer.onUserNavigate) renderer.onUserNavigate();
+      go(0, { animate: false, source: "jump" });
+    } else if (e.key === "End") {
+      e.preventDefault();
+      if (renderer.onUserNavigate) renderer.onUserNavigate();
+      go(moves.length, { animate: false, source: "jump" });
+    } else if (e.key === "Escape" && sel) {
+      sel = null;
+      drawBoard({ type: "instant", source: "sel" });
+    } else if (renderer.onKeyDown && renderer.onKeyDown(e)) {
+      e.preventDefault();
+    }
   });
   el("pieces").addEventListener("click", () => {
     kanji = !kanji;
     try { localStorage.setItem("chu-pieces", kanji ? "kanji" : "letters"); } catch (_) { /* storage blocked */ }
-    drawBoard();
+    drawBoard({ type: "instant", source: "pieces" });
   });
 
   // ---- clocks
@@ -383,11 +540,17 @@
   setInterval(tick, 200);
 
   // ---- data
+  let firstLoad = true;
   function load(initial, ms) {
     positions = [initial, ...ms.map((m) => m.sfen)];
     moves = ms.map((m) => ({ side: m.side, usi: m.usi, elapsed_ms: m.elapsed_ms }));
     drawMoves();
-    go(follow ? moves.length : cur);
+    let target = follow ? moves.length : cur;
+    if (firstLoad && data.initial_ply !== null && data.initial_ply !== undefined) {
+      target = Math.max(0, Math.min(moves.length, Number(data.initial_ply)));
+    }
+    firstLoad = false;
+    go(target, { animate: false, source: "init" });
   }
 
   const status = el("status");
@@ -424,7 +587,7 @@
       moves.push({ side: ev.side, usi: ev.usi, elapsed_ms: ev.elapsed_ms });
       const atEnd = follow;
       drawMoves();
-      go(atEnd ? moves.length : cur);
+      go(atEnd ? moves.length : cur, { animate: atEnd, source: "live" });
       Object.assign(clock, { remaining: ev.remaining_ms, toMove: ev.side === "b" ? "w" : "b", used: 0, t0: performance.now() });
       tick();
     });

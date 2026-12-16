@@ -228,3 +228,29 @@ article.news-full { margin: 0 0 20px; }
 article.news-full h2 { margin: 0 0 2px; }
 table.mini { font-size: 13px; }
 h3 { font-size: 15px; margin: 12px 0 4px; }
+
+/* dual viewer links and switcher */
+.view-links { display: inline-flex; gap: 8px; white-space: nowrap; }
+.viewer-b-badge {
+  display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 12px; font-weight: 600;
+  border: 1px solid var(--line); background: var(--page); color: var(--accent);
+}
+.viewer-b-badge:hover { border-color: var(--accent); text-decoration: none; }
+.game-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 8px 16px; margin-top: 16px;
+}
+.game-head h1 { margin: 0 0 4px; }
+.viewer-switch {
+  display: inline-flex; align-items: center; padding: 2px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(60, 50, 30, .06);
+  font-size: 13px; white-space: nowrap;
+}
+.viewer-switch a, .viewer-switch .vs-on {
+  padding: 3px 10px; border-radius: 6px; line-height: 1.35;
+}
+.viewer-switch .vs-on {
+  background: var(--accent); color: #fff; font-weight: 600;
+}
+.viewer-switch a { color: var(--ink2); text-decoration: none; }
+.viewer-switch a:hover { color: var(--ink); background: var(--row-hover); }

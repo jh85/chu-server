@@ -676,3 +676,53 @@ async fn web_language_default_and_switcher() {
         assert!(head.to_ascii_lowercase().contains("location: /\r\n"), "{bad}: {head}");
     }
 }
+
+#[tokio::test]
+async fn dual_viewers_a_and_b_routes_and_links() {
+    let ts = server("viewers").await;
+    let (mut a, mut b) = started(&ts).await;
+    let snap = {
+        let mut w = Client::login(&ts, "watcher").await;
+        w.send("%%LIST").await;
+        w.until("##[LIST] +OK").await
+    };
+    let id = snap[0].strip_prefix("##[LIST] ").unwrap().to_owned();
+
+    // Live game supports both Viewer A and Viewer B.
+    let (st_a, _, live_a) = http_get(&ts, &format!("/game/{id}")).await;
+    assert_eq!(st_a, 200);
+    assert!(live_a.contains("\"viewer\":\"a\"") && !live_a.contains("/static/viewer-b.js"), "{live_a}");
+    assert!(live_a.contains(&format!("/game/{id}?viewer=b")), "{live_a}");
+
+    let (st_b, _, live_b) = http_get(&ts, &format!("/game/{id}?viewer=b")).await;
+    assert_eq!(st_b, 200);
+    assert!(live_b.contains("\"viewer\":\"b\"") && live_b.contains("/static/viewer-b.js") && live_b.contains("/static/viewer-b.css"), "{live_b}");
+
+    // Play a move and finish the game.
+    a.send("+8i8h").await;
+    a.recv().await;
+    b.recv().await;
+    b.send("%TORYO").await;
+    b.until("#LOSE").await;
+    store::sync(&ts.server.store).await;
+
+    // Listings show View A / View B in English and 見るA / 見るB in Japanese.
+    for path in ["/", "/results", "/league/rapid", "/player/alice"] {
+        let (st_en, _, body_en) = http_get(&ts, path).await;
+        assert_eq!(st_en, 200, "{path}");
+        assert!(body_en.contains("View A") && body_en.contains("View B"), "{path}: {body_en}");
+        let (st_ja, _, body_ja) = http_raw(&ts, path, "").await;
+        assert_eq!(st_ja, 200, "{path} ja");
+        assert!(body_ja.contains("見るA") && body_ja.contains("見るB"), "{path} ja: {body_ja}");
+    }
+
+    // Finished game Viewer B with ?ply=0 preserves initial_ply and loads static assets.
+    let (st, _, body) = http_get(&ts, &format!("/game/{id}?viewer=b&ply=0")).await;
+    assert_eq!(st, 200);
+    assert!(body.contains("\"initial_ply\":0") && body.contains("viewer-b") && body.contains("id=\"btn-play\""), "{body}");
+
+    let (st_js, kind_js, _) = http_get(&ts, "/static/viewer-b.js").await;
+    assert_eq!((st_js, kind_js.as_str()), (200, "text/javascript; charset=utf-8"));
+    let (st_css, kind_css, _) = http_get(&ts, "/static/viewer-b.css").await;
+    assert_eq!((st_css, kind_css.as_str()), (200, "text/css; charset=utf-8"));
+}
