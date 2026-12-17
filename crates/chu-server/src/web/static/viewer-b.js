@@ -118,6 +118,141 @@
     }
   }
 
+  // ---- Deterministic 12x12 Marble & Glass Chessboard Texture -------------
+  // Alternates Carrara pearl-alabaster (light) and mineral slate-blue (dark)
+  // marble squares with natural inlaid veins, delicate tile bevels, and a
+  // subtle diagonal glass sheen. Only applied in chess-style icon mode.
+  function buildMarbleBoardUrl() {
+    const N = 12;
+    const CW = 60, CH = 64;
+    const W = N * CW, H = N * CH;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    // Seeded PRNG (mulberry32)
+    let seed = 0x2c9e71b3;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    // Smooth 2D value noise for organic marble veining
+    const G = 28;
+    const grid = new Float32Array((G + 1) * (G + 1));
+    for (let i = 0; i < grid.length; i++) grid[i] = rand();
+    const noise2 = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const xf = x - xi, yf = y - yi;
+      const sx = xf * xf * (3 - 2 * xf);
+      const sy = yf * yf * (3 - 2 * yf);
+      const x0 = ((xi % G) + G) % G, x1 = (x0 + 1) % G;
+      const y0 = ((yi % G) + G) % G, y1 = (y0 + 1) % G;
+      const v00 = grid[y0 * G + x0], v10 = grid[y0 * G + x1];
+      const v01 = grid[y1 * G + x0], v11 = grid[y1 * G + x1];
+      const a = v00 + (v10 - v00) * sx;
+      const b = v01 + (v11 - v01) * sx;
+      return a + (b - a) * sy;
+    };
+    const fbm = (x, y) =>
+      noise2(x, y) * 0.56 +
+      noise2(x * 2.1 + 7.3, y * 2.1 + 3.1) * 0.29 +
+      noise2(x * 4.3 + 13.7, y * 4.3 + 11.2) * 0.15;
+
+    // Per-tile slight random vein phase so each inlaid marble tile feels unique
+    const tileOff = [];
+    for (let r = 0; r < N; r++) {
+      tileOff[r] = [];
+      for (let c = 0; c < N; c++) {
+        tileOff[r][c] = {
+          ox: rand() * 8.0,
+          oy: rand() * 8.0,
+          tint: (rand() - 0.5) * 4.5,
+        };
+      }
+    }
+
+    const img = ctx.createImageData(W, H);
+    const d = img.data;
+
+    for (let y = 0; y < H; y++) {
+      const r = Math.min(N - 1, Math.floor(y / CH));
+      const ly = (y - r * CH) / CH;
+      for (let x = 0; x < W; x++) {
+        const c = Math.min(N - 1, Math.floor(x / CW));
+        const lx = (x - c * CW) / CW;
+        const isLight = (r + c) % 2 === 0;
+        const off = tileOff[r][c];
+
+        // Flowing diagonal marble veins via domain-warped fBm
+        const ux = lx * 2.3 + off.ox;
+        const uy = ly * 2.3 + off.oy;
+        const warp = fbm(ux * 1.4, uy * 1.4);
+        const veinWave = Math.sin((ux * 1.35 + uy * 0.95 + warp * 3.1) * Math.PI);
+        const veinSharp = Math.pow(1 - Math.abs(veinWave), 5.5);
+        const cloud = (warp - 0.5) * 2.0;
+
+        let cr, cg, cb;
+        if (isLight) {
+          // Carrara pearl-alabaster marble
+          cr = 229 + off.tint + cloud * 7.5 - veinSharp * 21;
+          cg = 233 + off.tint + cloud * 7.0 - veinSharp * 19;
+          cb = 238 + off.tint + cloud * 6.5 - veinSharp * 15;
+        } else {
+          // Polished mineral slate-blue / sea-glass marble
+          cr = 109 + off.tint + cloud * 9.0 + veinSharp * 24;
+          cg = 131 + off.tint + cloud * 9.5 + veinSharp * 27;
+          cb = 152 + off.tint + cloud * 10.0 + veinSharp * 28;
+        }
+
+        // Subtle glass-tile inner bevel (micro-highlight top/left, soft shade bottom/right)
+        const px = x - c * CW, py = y - r * CH;
+        if (px === 0 || py === 0) {
+          cr += 10; cg += 11; cb += 13;
+        } else if (px === CW - 1 || py === CH - 1) {
+          cr -= 9; cg -= 10; cb -= 11;
+        }
+
+        const idx = (y * W + x) * 4;
+        d[idx]     = Math.max(0, Math.min(255, cr));
+        d[idx + 1] = Math.max(0, Math.min(255, cg));
+        d[idx + 2] = Math.max(0, Math.min(255, cb));
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Sweeping translucent glass-like reflection sheen across the board
+    ctx.save();
+    const glass = ctx.createLinearGradient(0, 0, W * 0.92, H);
+    glass.addColorStop(0.0, "rgba(255, 255, 255, 0.16)");
+    glass.addColorStop(0.32, "rgba(255, 255, 255, 0.05)");
+    glass.addColorStop(0.54, "rgba(255, 255, 255, 0.0)");
+    glass.addColorStop(0.74, "rgba(20, 34, 52, 0.05)");
+    glass.addColorStop(1.0, "rgba(14, 24, 38, 0.12)");
+    ctx.fillStyle = glass;
+    ctx.fillRect(0, 0, W, H);
+
+    // Soft glossy diagonal light band (polished glass/marble specular reflection)
+    const band = ctx.createLinearGradient(W * 0.05, 0, W * 0.65, H * 0.55);
+    band.addColorStop(0.0, "rgba(255, 255, 255, 0.0)");
+    band.addColorStop(0.45, "rgba(255, 255, 255, 0.07)");
+    band.addColorStop(0.55, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = band;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    try {
+      return canvas.toDataURL("image/png");
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ---- Synthesized Realistic Wooden Shogi Sound Engine -------------------
   class SoundEngine {
     constructor() {
@@ -527,11 +662,15 @@
   }
 
   let boardColEl = null;
+  let slabEl = null;
+  let playfieldEl = null;
   let filesEl = null;
   let ranksEl = null;
   let cellsEl = null;
   let overlayEl = null;
   let sqNodes = []; // 12x12 visual [vr][vc]
+  let woodTextureUrl = null;
+  let marbleTextureUrl = null;
 
   // Active animation bookkeeping (monotonic token for atomic cancellation)
   let animToken = 0;
@@ -597,13 +736,13 @@
     filesEl.className = "vb-files";
     wrap.appendChild(filesEl);
 
-    const slab = document.createElement("div");
-    slab.className = "vb-slab";
-    const woodUrl = buildKayaWoodUrl();
-    if (woodUrl) slab.style.backgroundImage = `url("${woodUrl}")`;
+    slabEl = document.createElement("div");
+    slabEl.className = "vb-slab";
+    woodTextureUrl = buildKayaWoodUrl();
+    if (woodTextureUrl) slabEl.style.backgroundImage = `url("${woodTextureUrl}")`;
 
-    const playfield = document.createElement("div");
-    playfield.className = "vb-playfield";
+    playfieldEl = document.createElement("div");
+    playfieldEl.className = "vb-playfield";
 
     // Crisp SVG 12x12 inner grid lines + 4 traditional Chu Shogi hoshi star points
     const gridSvg = svgEl("svg", {
@@ -635,7 +774,7 @@
         fill: "#26180a",
       }));
     }
-    playfield.appendChild(gridSvg);
+    playfieldEl.appendChild(gridSvg);
 
     // 12x12 interactive square cells
     cellsEl = document.createElement("div");
@@ -655,15 +794,15 @@
       }
       sqNodes.push(rowNodes);
     }
-    playfield.appendChild(cellsEl);
+    playfieldEl.appendChild(cellsEl);
 
     // Animation overlay layer
     overlayEl = document.createElement("div");
     overlayEl.className = "vb-overlay";
-    playfield.appendChild(overlayEl);
+    playfieldEl.appendChild(overlayEl);
 
-    slab.appendChild(playfield);
-    wrap.appendChild(slab);
+    slabEl.appendChild(playfieldEl);
+    wrap.appendChild(slabEl);
 
     ranksEl = document.createElement("div");
     ranksEl.className = "vb-ranks" + (ctx.isJa ? " ja" : "");
@@ -1168,9 +1307,22 @@
     }
   }
 
+  function applyBoardSurface() {
+    if (!slabEl || !playfieldEl) return;
+    if (pieceStyle === "chess") {
+      if (!marbleTextureUrl) marbleTextureUrl = buildMarbleBoardUrl();
+      slabEl.style.backgroundImage = "";
+      playfieldEl.style.backgroundImage = marbleTextureUrl ? `url("${marbleTextureUrl}")` : "";
+    } else {
+      slabEl.style.backgroundImage = woodTextureUrl ? `url("${woodTextureUrl}")` : "";
+      playfieldEl.style.backgroundImage = "";
+    }
+  }
+
   function updatePieceStyleUI() {
     const layout = document.querySelector(".game-layout.viewer-b");
     if (layout) layout.classList.toggle("piece-style-chess", pieceStyle === "chess");
+    applyBoardSurface();
 
     document.querySelectorAll("#piece-style [data-piece-style]").forEach((btn) => {
       const style = btn.getAttribute("data-piece-style");
@@ -1271,7 +1423,7 @@
       }
       info.classList.add("active");
       const preview = document.createElement("span");
-      preview.className = "sel-preview";
+      preview.className = "sel-preview" + (p.gote ? "" : " for-sente");
       preview.appendChild(makePiece(p, false, ctx.helpers));
 
       const side = document.createElement("span");

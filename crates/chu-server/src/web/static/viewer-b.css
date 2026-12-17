@@ -594,6 +594,117 @@
   color: var(--muted);
 }
 
+/* ==========================================================================
+   Chess-style Marble & Frosted-Glass Board (Icon Mode Only)
+   Strictly scoped under .viewer-b.piece-style-chess so the traditional
+   Hon-kaya wooden shogi board stays completely unchanged for Kanji/Letters.
+   ========================================================================== */
+.viewer-b.piece-style-chess .vb-coord {
+  color: #4b5a69;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .viewer-b.piece-style-chess .vb-coord {
+  color: #9fb0c2;
+}
+
+/* Polished dark-slate marble & glass outer frame */
+.viewer-b.piece-style-chess .vb-slab {
+  border-radius: 8px;
+  background-color: #3a4959;
+  background-image:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.04) 42%, rgba(12, 20, 32, 0.22) 100%),
+    linear-gradient(160deg, #526476 0%, #384757 52%, #293543 100%);
+  border: 1px solid #2b3846;
+  box-shadow:
+    0 2px 6px rgba(16, 26, 38, 0.24),
+    0 12px 28px rgba(16, 26, 38, 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.48),
+    inset 0 -2px 4px rgba(10, 18, 28, 0.42);
+}
+
+/* Inlaid marble 12x12 playfield with crisp glass bevel border */
+.viewer-b.piece-style-chess .vb-playfield {
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  border: 1.5px solid rgba(26, 38, 52, 0.78);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* Hide wooden shogi grid lines & hoshi dots on checkered marble board */
+.viewer-b.piece-style-chess .vb-grid-svg {
+  opacity: 0;
+}
+
+/* Refined glass highlights tuned for contrast on both light & dark marble */
+.viewer-b.piece-style-chess .vb-sq.hot-from {
+  background: rgba(248, 202, 58, 0.36);
+  box-shadow: inset 0 0 0 1.5px rgba(208, 150, 16, 0.56);
+}
+.viewer-b.piece-style-chess .vb-sq.hot-mid {
+  background: rgba(250, 188, 48, 0.42);
+  box-shadow: inset 0 0 0 1.5px rgba(212, 138, 14, 0.62);
+}
+.viewer-b.piece-style-chess .vb-sq.hot-to {
+  background: rgba(252, 206, 56, 0.50);
+  box-shadow: inset 0 0 0 2px rgba(202, 138, 10, 0.78);
+}
+
+.viewer-b.piece-style-chess .vb-sq.sel {
+  background: rgba(44, 132, 232, 0.34);
+  box-shadow: inset 0 0 0 2.5px rgba(26, 104, 214, 0.94);
+}
+
+.viewer-b.piece-style-chess .vb-sq.hint {
+  background: rgba(42, 122, 224, 0.16);
+}
+.viewer-b.piece-style-chess .vb-sq.hint::after {
+  width: 28%;
+  height: 26%;
+  background: rgba(22, 88, 204, 0.82);
+  box-shadow: 0 0 0 2.4px rgba(255, 255, 255, 0.78), 0 1px 3px rgba(10, 22, 42, 0.35);
+}
+.viewer-b.piece-style-chess .vb-sq.hint.capture {
+  background: rgba(34, 108, 218, 0.20);
+}
+.viewer-b.piece-style-chess .vb-sq.hint.capture::after {
+  width: 88%;
+  height: 86%;
+  background: transparent;
+  border: 2.6px solid rgba(24, 96, 220, 0.92);
+  box-shadow: 0 0 0 1.6px rgba(255, 255, 255, 0.78), inset 0 0 0 1px rgba(255, 255, 255, 0.44);
+}
+
+/* Crisp glass-like hover sheen on squares with pieces */
+.viewer-b.piece-style-chess .vb-sq.has-pc:hover::before {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Subtle rim shadow on dark chess pieces so silhouettes stay crisp on dark marble */
+.viewer-b.piece-style-chess .vb-pc.vb-chess.ch-gote {
+  filter: drop-shadow(0 0 1.2px rgba(248, 252, 255, 0.42)) drop-shadow(0.8px 2px 2px rgba(10, 18, 28, 0.55));
+}
+.viewer-b.piece-style-chess .vb-pc.vb-chess.ch-sente {
+  filter: drop-shadow(0.8px 2.2px 2px rgba(14, 24, 38, 0.48));
+}
+
+/* Cohesive marble tile swatches in Piece Guide & Selected Piece bar */
+.viewer-b.piece-style-chess .ch-legend-icons {
+  background: linear-gradient(90deg, #6d8499 50%, #e1e6ec 50%);
+  border: 1px solid #526578;
+}
+.viewer-b.piece-style-chess #sel-info .sel-preview {
+  background: linear-gradient(135deg, #dfe5eb 0%, #c8d2dc 100%);
+  border-color: #6f8498;
+}
+.viewer-b.piece-style-chess #sel-info .sel-preview.for-sente {
+  background: linear-gradient(135deg, #758ca1 0%, #5e7489 100%);
+  border-color: #465a6d;
+}
+
 /* Responsive adjustments for smaller / phone viewports */
 @media (max-width: 480px) {
   .vb-wrap {
